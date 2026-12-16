@@ -2,7 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { isCurrentUserAdmin } from "@/lib/admin-auth"
 import { listDesks } from "@/lib/actions/desks"
-import { DESK_CHAINS, canListWallet } from "@/lib/desk/chains"
+import { DESK_CHAINS } from "@/lib/desk/chains"
 import { DesksManager } from "@/components/admin/DesksManager"
 
 export const dynamic = "force-dynamic"
@@ -23,7 +23,7 @@ export default async function AdminDesksPage() {
         </p>
       </div>
       {r.ok ? (
-        <DesksManager desks={r.desks} statsMissing={r.statsMissing} chains={DESK_CHAINS.map(c => ({ id: c.id, name: c.name, wallets: canListWallet(c.id) }))} />
+        <DesksManager desks={r.desks} statsMissing={r.statsMissing} chains={DESK_CHAINS.map(c => ({ id: c.id, name: c.name }))} />
       ) : (
         <div role="alert" className="max-w-2xl rounded-xl border border-amber-500/40 bg-amber-500/10 p-5">
           <p className="font-semibold">{r.needsMigration ? "The database needs an update first" : "The support pages couldn't be loaded"}</p>

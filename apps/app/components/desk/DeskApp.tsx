@@ -10,14 +10,14 @@ import { ContractList, type ListedContract } from "./ContractList"
 import { ContractResult } from "./ContractResult"
 import { Pulse } from "./Pulse"
 import { WalletResult } from "./WalletResult"
-import { BUTTON, list, RING } from "./words"
+import { BUTTON, RING } from "./words"
 
 interface Props {
   link: string
   name: string
   logo: string | null
   theme: DeskTheme
-  networks: { name: string; wallets: boolean }[]
+  networks: string[]
   contracts: ListedContract[]
   contractsSource: string | null
   contractsCheckedOn: string | null
@@ -46,7 +46,6 @@ export function DeskApp({ link, name, logo, theme, networks, contracts, contract
     else { setResult(r.data.result); setRun(mine) }
   }
 
-  const hashOnly = networks.filter(n => !n.wallets).map(n => n.name)
   const placeholder = contracts.length ? "Wallet, transaction link or contract" : "Wallet address or transaction link"
 
   return (
@@ -103,14 +102,13 @@ export function DeskApp({ link, name, logo, theme, networks, contracts, contract
 
         <div className="mt-3 space-y-1 text-sm text-muted-foreground">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <Pulse link={link} names={networks.map(n => n.name)} />
+            <Pulse link={link} names={networks} />
             {example && !result && !busy && (
               <button type="button" onClick={() => { setText(example); void look(example) }} className={`rounded font-medium text-[var(--desk-link)] underline-offset-4 hover:underline ${RING}`}>
                 Try an example
               </button>
             )}
           </div>
-          {hashOnly.length > 0 && <p>On {list(hashOnly)}, paste the transaction rather than the wallet.</p>}
         </div>
 
         <section aria-live="polite" className={busy || result ? "mt-10" : undefined}>

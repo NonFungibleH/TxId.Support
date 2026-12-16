@@ -397,7 +397,11 @@ export async function getTransactionByHash(
   hash: string,
   chainId: string,
   knownAbis: Record<string, string> = {},
-  /** `thorough` also asks a node with full history. Slower to fail, far more often right about old transactions. */
+  /**
+   * `thorough` asks the nodes with full history INSTEAD of the indexer. Far
+   * more often right about why something failed, and it never spends the
+   * indexer quota the live widget runs on.
+   */
   opts: { thorough?: boolean } = {},
 ): Promise<Transaction | null> {
   if (usesBlockscoutWallet(chainId)) return bsTransactionByHash(hash, chainId, knownAbis, opts)
@@ -417,7 +421,7 @@ export async function getTransactionByHash(
   let raw: MoralisTx | null = null
   try {
     // No indexer for this chain: the RPC below is the only honest source.
-    if (!chain) throw new Error("no indexer for this chain")
+    if (!chain || opts.thorough) throw new Error("no indexer for this read")
     const res = await fetch(
       `${MORALIS_BASE}/transaction/${hash}?chain=${chain}`,
       { headers: moralisHeaders(), signal: AbortSignal.timeout(8000) },

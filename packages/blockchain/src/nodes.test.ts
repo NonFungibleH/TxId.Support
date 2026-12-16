@@ -69,6 +69,17 @@ describe("asking a node with full history", () => {
     expect(await getTransactionByHash(H, "0x1", {}, { thorough: true })).toBeNull()
   })
 
+  it("never spends the live widget's Moralis quota on a thorough read, and leaves the widget's own read alone", async () => {
+    vi.stubEnv("MORALIS_API_KEY", "k")
+    const urls: string[] = []
+    vi.stubGlobal("fetch", async (url: string | URL) => { urls.push(String(url)); return new Response("", { status: 500 }) })
+    await getTransactionByHash(H, "0x38", {}, { thorough: true }).catch(() => null)
+    expect(urls.filter(u => u.includes("moralis"))).toEqual([])
+    await getTransactionByHash(H, "0x38").catch(() => null)
+    expect(urls.filter(u => u.includes("moralis"))).toHaveLength(1)
+    vi.unstubAllEnvs()
+  })
+
   it("is asked only when the caller wants it", async () => {
     const asked = nodes((_f, m) => mined(m, "0x1"))
     await getTransactionByHash(H, "0x1")

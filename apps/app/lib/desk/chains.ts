@@ -1,4 +1,4 @@
-import { CHAIN_CONFIGS, historyCoverage } from "@txid/blockchain"
+import { CHAIN_CONFIGS } from "@txid/blockchain"
 
 /** The networks a desk can be set up for: the ones the resolution engine reads. */
 export interface DeskChain {
@@ -23,6 +23,3 @@ const BY_ID = new Map(DESK_CHAINS.map(c => [c.id, c]))
 
 export const deskChain = (id: string): DeskChain | undefined => BY_ID.get(id)
 export const isDeskChain = (id: string): boolean => BY_ID.has(id)
-
-/** Whether a wallet's past transactions can be listed, not only a single one. */
-export const canListWallet = (id: string): boolean => id === "aptos" || historyCoverage(id)

@@ -2,7 +2,7 @@ import { cache } from "react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { openDesk } from "@/lib/desk/store"
-import { canListWallet, deskChain } from "@/lib/desk/chains"
+import { deskChain } from "@/lib/desk/chains"
 import { deskTheme } from "@/lib/desk/brand"
 import { walletUrl } from "@/lib/desk/lookup"
 import { DeskApp } from "@/components/desk/DeskApp"
@@ -36,7 +36,7 @@ export default async function DeskPage({ params }: { params: { link: string } })
       contracts={desk.contracts.map(c => ({ name: c.name, address: c.address, network: deskChain(c.chain)?.name ?? c.chain, url: walletUrl(c.chain, c.address) }))}
       contractsSource={desk.contractsSource}
       contractsCheckedOn={desk.contractsCheckedOn}
-      networks={desk.chains.map(c => ({ name: deskChain(c)?.name ?? c, wallets: canListWallet(c) }))}
+      networks={desk.chains.map(c => deskChain(c)?.name ?? c)}
       example={desk.example}
       note={operator && desk.id !== "demo" ? (desk.enabled ? "You're signed in as TxID, so your lookups aren't counted." : "This page is switched off. Only you can see it.") : null}
     />

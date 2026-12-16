@@ -109,7 +109,7 @@ export async function explainTransaction(hash: string, desk: Pick<Desk, "chains"
 
   // Not on their networks. Being on somebody else's is a common and very
   // answerable support question, so it is worth one wider look.
-  const wide = await resolveByHash(hash, opts).catch(() => null)
+  const wide = await resolveByHash(hash, { ...opts, thorough: true }).catch(() => null)
   if (wide?.chain && !desk.chains.includes(wide.chain) && (wide.status === "succeeded" || wide.status === "failed") && !NOT_SEEN.has(wide.txid_code)) {
     return { ...toAnswer(wide, hash), otherNetwork: true }
   }
@@ -150,12 +150,16 @@ async function readNetwork(address: string, chain: string, desk: Pick<Desk, "con
   const base: Omit<DeskNetwork, "status"> = { chain, name: deskChain(chain)?.name ?? chain, checked: 0, failed: 0, complete: false, txs: [] }
   let all: DeskTx[]
   let complete: boolean
+  let days: number | undefined
 
   if (chain === "aptos") {
     const errmap = errmapFor(desk.contracts.filter(c => c.chain === "aptos"))
     const h = await getAptosRecentTransactions(address, undefined, 25, errmap).catch(() => null)
     if (!h || (h.transactions.length === 0 && h.unread > 0)) return { ...base, status: "unavailable" }
     complete = h.unread === 0 && h.transactions.length < 25
+    const oldest = Date.parse(h.transactions.at(-1)?.timestamp ?? "")
+    if (!complete && Number.isFinite(oldest)) base.since = new Date(oldest).toISOString()
+    if (h.unread > 0) base.behind = true
     all = h.transactions
       .filter(t => t.sender.toLowerCase().replace(/^0x0*/, "") === address.toLowerCase().replace(/^0x0*/, ""))
       .map(t => {
@@ -169,8 +173,11 @@ async function readNetwork(address: string, chain: string, desk: Pick<Desk, "con
       })
   } else {
     const h = await readSentHistory(address, chain)
-    if (h.kind !== "ok") return { ...base, status: h.kind }
+    if (h.kind !== "ok") return { ...base, status: "unavailable" }
     complete = h.complete
+    days = h.days
+    if (h.since) base.since = h.since
+    if (h.behind) base.behind = true
     const suspects = h.txs.filter(t => !t.failed && canRefuseQuietly(t.selector)).slice(0, MAX_QUIET).map(t => t.hash)
     const quiet: Map<string, QuietCheck> = suspects.length ? await quietRefusals(suspects, chain) : new Map()
     if ([...quiet.values()].some(q => q.kind === "unavailable")) base.quietUnchecked = true
@@ -184,7 +191,7 @@ async function readNetwork(address: string, chain: string, desk: Pick<Desk, "con
   }
 
   return {
-    ...base, status: "read", complete, checked: all.length, failed: all.filter(t => t.failed).length,
+    ...base, status: "read", complete, ...(days ? { days } : {}), checked: all.length, failed: all.filter(t => t.failed).length,
     txs: [...all.filter(t => t.failed).slice(0, MAX_FAILED), ...all.filter(t => !t.failed).slice(0, MAX_OTHER)],
   }
 }

@@ -68,10 +68,9 @@ export interface DeskNetwork {
   name: string
   /**
    * `read`: a source answered. `unavailable`: nobody did, so nothing can be
-   * said about this wallet here. `unsupported`: we cannot list a wallet's
-   * history on this network, only look up one transaction.
+   * said about this wallet here.
    */
-  status: "read" | "unavailable" | "unsupported"
+  status: "read" | "unavailable"
   /** Some may have been refused without being marked failed, and we could not check. */
   quietUnchecked?: true
   /** How many sent transactions were looked at. */
@@ -79,6 +78,12 @@ export interface DeskNetwork {
   failed: number
   /** False when older transactions exist beyond the ones looked at. */
   complete: boolean
+  /** Set when only the last few days were read, so an empty list is not "never used". */
+  days?: number
+  /** Nothing sent after this is missing. Absent when `complete`. */
+  since?: string
+  /** Some recent transactions are known to be missing, and could not be read. */
+  behind?: true
   txs: DeskTx[]
 }
 

@@ -1,8 +1,8 @@
 import { CHAIN_CONFIGS, hasOwnRpc } from "./types"
 
 /**
- * Free public nodes that keep FULL history, measured 2026-12-16 by replaying a
- * call 2,000, 200,000 and 3,000,000 blocks back on each.
+ * Free public nodes that keep old state, best first, measured 2026-12-16 by
+ * replaying a call and reading a wallet 1 and 3 days back on each.
  *
  * WHY THEY EXIST. Saying why a transaction failed means replaying it against
  * the state just before it, and most free nodes throw that state away within
@@ -11,46 +11,47 @@ import { CHAIN_CONFIGS, hasOwnRpc } from "./types"
  * also a pool whose members disagree: the same hash answers null on one request
  * and is found on the next.
  *
- * Used only when a caller asks for `thorough`. Networks missing here either
- * keep full history on their own node (HyperEVM, Etherlink) or have no free
- * node that does (Robinhood Chain).
+ * WHY MORE THAN ONE. They are free, and they refuse under load (429), some at
+ * 25 questions a second. So there are two or three from different companies,
+ * and one refusal does not lose the answer.
+ *
+ * Used only when a caller asks for `thorough`.
  */
-const FULL_HISTORY: Record<string, string> = {
-  "0x1": "https://mainnet.gateway.tenderly.co",
-  "0x2105": "https://base.gateway.tenderly.co",
-  "0x38": "https://bnb.gateway.tenderly.co",
-  "0x89": "https://polygon.gateway.tenderly.co",
-  "0xa4b1": "https://arbitrum.gateway.tenderly.co",
-  "0xa": "https://optimism.gateway.tenderly.co",
-  "0xa86a": "https://avalanche.gateway.tenderly.co",
-  "0x8f": "https://monad.gateway.tenderly.co",
-  "0x13b2": "https://arc.gateway.tenderly.co",
-  "0x82": "https://unichain.gateway.tenderly.co",
-  "0x2611": "https://plasma.gateway.tenderly.co",
-  "0x1388": "https://mantle.gateway.tenderly.co",
-}
-
-/**
- * A second one from somebody else, for the four networks whose own node keeps
- * no history. Without it a single free service refusing us (it answers 429
- * under load) loses the reason for every failure on these.
- */
-const FULL_HISTORY_BACKUP: Record<string, string> = {
-  "0x1": "https://eth-pokt.nodies.app",
-  "0x38": "https://bsc-mainnet.public.blastapi.io",
-  "0x89": "https://polygon.drpc.org",
-  "0xa4b1": "https://arb-pokt.nodies.app",
+const FULL_HISTORY: Record<string, string[]> = {
+  "0x1": ["https://mainnet.gateway.tenderly.co", "https://eth.api.pocket.network", "https://eth-pokt.nodies.app"],
+  "0x38": ["https://bnb.gateway.tenderly.co", "https://bsc.api.pocket.network", "https://bsc-mainnet.public.blastapi.io"],
+  "0x89": ["https://polygon.gateway.tenderly.co", "https://poly.api.pocket.network", "https://polygon.drpc.org"],
+  "0xa4b1": ["https://arbitrum.gateway.tenderly.co", "https://arb-one.api.pocket.network", "https://arb-pokt.nodies.app"],
+  "0x3e7": ["https://hyperliquid.drpc.org", "https://hyperliquid.api.pocket.network"],
+  "0x1237": ["https://robinhood.api.pocket.network", "https://robinhood.drpc.org"],
+  "0x2105": ["https://base.gateway.tenderly.co", "https://mainnet.base.org", "https://base.api.pocket.network"],
+  "0xa": ["https://optimism.gateway.tenderly.co", "https://mainnet.optimism.io", "https://op.api.pocket.network"],
+  "0xa86a": ["https://avalanche.gateway.tenderly.co", "https://api.avax.network/ext/bc/C/rpc", "https://43114.rpc.thirdweb.com"],
+  "0x8f": ["https://monad.gateway.tenderly.co", "https://rpc.monad.xyz", "https://monad.drpc.org"],
+  "0x13b2": ["https://arc.gateway.tenderly.co", "https://rpc.mainnet.arc.io", "https://rpc.drpc.mainnet.arc.io"],
+  "0xa729": ["https://node.mainnet.etherlink.com", "https://42793.rpc.thirdweb.com"],
+  "0x82": ["https://unichain.gateway.tenderly.co", "https://mainnet.unichain.org", "https://unichain.drpc.org"],
+  "0x2611": ["https://plasma.gateway.tenderly.co", "https://rpc.plasma.to", "https://9745.rpc.thirdweb.com"],
+  "0x1388": ["https://mantle.gateway.tenderly.co", "https://rpc.mantle.xyz", "https://mantle.drpc.org"],
 }
 
 /** The nodes to ask, best first. A node set in RPC_URLS always goes first. */
 export function nodesFor(chainId: string, thorough = false): string[] {
   const cfg = CHAIN_CONFIGS[chainId]
   if (!cfg?.rpcUrl) return []
-  const full = thorough ? FULL_HISTORY[cfg.id] : undefined
-  if (!full || full === cfg.rpcUrl) return [cfg.rpcUrl]
-  const free = FULL_HISTORY_BACKUP[cfg.id] ? [full, FULL_HISTORY_BACKUP[cfg.id]!] : [full]
-  return hasOwnRpc(cfg.id) ? [cfg.rpcUrl, ...free] : [...free, cfg.rpcUrl]
+  const full = thorough ? FULL_HISTORY[cfg.id] ?? [] : []
+  return [...new Set(hasOwnRpc(cfg.id) ? [cfg.rpcUrl, ...full] : [...full, cfg.rpcUrl])]
 }
+
+/**
+ * Answers every question about the past with the state of right now, and no
+ * error. A replay there blames today's balances for yesterday's failure, and a
+ * wallet's history reads as "nothing sent". Measured 2026-12-16.
+ */
+const NOW_ONLY = new Set(["https://rpc.hyperliquid.xyz/evm"])
+
+/** The nodes that can be asked about a past block, for a thorough read. */
+export const pastNodesFor = (chainId: string): string[] => nodesFor(chainId, true).filter(u => !NOW_ONLY.has(u))
 
 export type NodeAnswer = { answered: true; result: unknown } | { answered: false }
 

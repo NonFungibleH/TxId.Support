@@ -3,7 +3,7 @@ import { sanitizeChainText } from "./text"
 import type { DecodedRevert } from "./types"
 import { explorerQuery, explorerRead } from "./blockscout"
 import { functionSelector } from "./keccak"
-import { nodesFor } from "./nodes"
+import { nodesFor, pastNodesFor } from "./nodes"
 
 const ERROR_SELECTOR = "08c379a0" // Error(string)
 const PANIC_SELECTOR = "4e487b71" // Panic(uint256)
@@ -263,7 +263,7 @@ export async function decodeTxRevert(params: {
 
   // Replay via eth_call to get the encoded revert reason
   let probe: RevertProbe = { ran: false, note: "no node asked" }
-  for (const url of nodesFor(chainId, thorough)) {
+  for (const url of thorough ? pastNodesFor(chainId) : nodesFor(chainId)) {
     probe = await fetchRevertHex(from, to, value, input, blockNumber, url)
     if (probe.ran) break
   }

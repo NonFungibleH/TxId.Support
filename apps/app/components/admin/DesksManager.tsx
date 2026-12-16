@@ -9,7 +9,7 @@ import { deleteDesk, replaceDeskLink, saveDesk, setDeskEnabled, setDeskStage, se
 import type { DeskInput } from "@/lib/desk/setup"
 import { DeskBrandFields } from "./DeskBrandFields"
 
-type Chain = { id: string; name: string; wallets: boolean }
+type Chain = { id: string; name: string }
 
 const STAGE: Record<DeskStage, string> = { ready: "Not contacted", contacted: "Contacted", using: "Agreed to use it", declined: "Not interested" }
 const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "", accent: "", background: "" }
@@ -166,7 +166,7 @@ function DeskForm({ chains, initial, id, onDone }: { chains: Chain[]; initial: D
           {chains.map(c => (
             <label key={c.id} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={v.chains.includes(c.id)} onChange={e => set({ chains: e.target.checked ? [...v.chains, c.id] : v.chains.filter(x => x !== c.id) })} className="size-4 accent-indigo-600" />
-              {c.name}{!c.wallets && <span className="text-muted-foreground">(transactions only)</span>}
+              {c.name}
             </label>
           ))}
         </div>

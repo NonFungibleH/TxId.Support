@@ -52,5 +52,6 @@ describe("eventFor", () => {
   })
   it("counts a failure found", () => expect(wallet(net({ failed: 1 }))?.outcome).toBe("explained"))
   it("does not count a silent network as a clean wallet", () => expect(wallet(net({}), net({ status: "unavailable" }))?.outcome).toBe("unanswered"))
+  it("does not count a partly read network as a clean wallet", () => expect(wallet(net({ behind: true }))?.outcome).toBe("unanswered"))
   it("counts a clean wallet as nothing found", () => expect(wallet(net({}))?.outcome).toBe("nothing_found"))
 })

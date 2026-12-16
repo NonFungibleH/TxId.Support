@@ -1,5 +1,6 @@
 import { CHAIN_CONFIGS } from "./types"
-import { rpcSentHistory } from "./rpc-history"
+import { askNodes, nodesFor } from "./nodes"
+import { RECENT_DAYS, recentSent } from "./recent-sent"
 import { functionSelector } from "./keccak"
 
 /**
@@ -11,12 +12,13 @@ import { functionSelector } from "./keccak"
  * and it carries no function names. A list someone draws a conclusion from has
  * to say whether it was read at all, and whether it is the whole history.
  *
- * Free explorers are asked before Moralis on purpose: the Moralis quota is
- * shared with the live widget, and a support lookup must never spend the
- * capacity a customer's own users depend on.
+ * MORALIS IS NEVER ASKED. Its quota is shared with the live widget, and a
+ * support lookup must not spend the capacity a customer's own users depend on.
  */
 export interface SentTx {
   hash: string
+  /** Which of the wallet's transactions this is, counting from 0. */
+  nonce: number
   blockNumber: string
   /** ISO 8601, or null when the source gave nothing usable. Never "now". */
   timestamp: string | null
@@ -31,18 +33,22 @@ export interface SentTx {
 }
 
 export type SentHistoryRead =
-  /** `complete` is false when the source's page was full, so older ones exist. */
-  | { kind: "ok"; txs: SentTx[]; complete: boolean }
+  /**
+   * `complete` is false when older ones exist that are not here. `days` is set
+   * when the source only looks back that far, so an empty list means "nothing
+   * lately" and not "never used". `behind` is set when some recent ones are
+   * known to be missing and could not be read. `since`: nothing sent after
+   * this is missing, absent when `complete`.
+   */
+  | { kind: "ok"; txs: SentTx[]; complete: boolean; days?: number; behind?: true; since?: string }
   | { kind: "unavailable"; reason: string }
-  | { kind: "unsupported" }
 
 const PAGE = 100
 const TIMEOUT_MS = 9000
 
 /**
  * Keyless explorers speaking the Etherscan `txlist` dialect, each checked live
- * on 2026-12-16. Base, Polygon and Arbitrum are absent because their Blockscout
- * instances refuse server requests with a 403, and BNB Chain has none.
+ * on 2026-12-16. Networks missing here are read from their own nodes instead.
  *
  * Separate from BLOCKSCOUT_BASES in blockscout.ts so that adding a chain here
  * cannot change what the assistant's other lookups do.
@@ -56,11 +62,11 @@ const HISTORY_BASES: Record<string, string> = {
   "0xa729": "https://explorer.etherlink.com/api",
 }
 
-type Attempt = { kind: "ok"; txs: SentTx[]; complete: boolean } | { kind: "failed"; reason: string }
+type Attempt = Extract<SentHistoryRead, { kind: "ok" }> | { kind: "failed"; reason: string }
 
-async function getJson(url: string, headers?: Record<string, string>): Promise<{ body: unknown } | { error: string }> {
+async function getJson(url: string): Promise<{ body: unknown } | { error: string }> {
   try {
-    const res = await fetch(url, { ...(headers ? { headers } : {}), signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
     if (!res.ok) return { error: `answered ${res.status}` }
     return { body: await res.json() }
   } catch (e) {
@@ -73,11 +79,6 @@ function isoFromSeconds(s: string | undefined): string | null {
   return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null
 }
 
-function isoFromText(s: string | undefined): string | null {
-  const t = s ? Date.parse(s) : NaN
-  return Number.isFinite(t) ? new Date(t).toISOString() : null
-}
-
 /** "repayBorrow(uint256 amount)" to "repayBorrow". Bounded, because it is chain text. */
 function methodName(fn: string | undefined): string | null {
   const name = (fn ?? "").split("(")[0]!.trim()
@@ -85,8 +86,7 @@ function methodName(fn: string | undefined): string | null {
 }
 
 /**
- * Names for the calls people make most. Some sources (every Moralis network:
- * Base, BNB Chain, Polygon, Arbitrum, Monad) return no function name, and a
+ * Names for the calls people make most. A node returns no function name, and a
  * list that reads "Contract call" twenty times helps nobody find the one the
  * customer means.
  */
@@ -107,7 +107,11 @@ const COMMON_CALLS = new Map([
 ].map(s => [functionSelector(s), s.split("(")[0]!]))
 
 const selectorOf = (input: string | null | undefined): string | null => (input && /^0x[0-9a-fA-F]{8}/.test(input) ? input.slice(0, 10).toLowerCase() : null)
-const commonName = (input: string | null | undefined): string | null => COMMON_CALLS.get(selectorOf(input) ?? "") ?? null
+
+/** What can be said about a call from its data alone. */
+export const describeCall = (input: string | null | undefined): Pick<SentTx, "method" | "selector" | "plainTransfer"> => ({
+  method: COMMON_CALLS.get(selectorOf(input) ?? "") ?? null, selector: selectorOf(input), plainTransfer: !input || input === "0x",
+})
 
 async function fromTxlist(url: string, address: string): Promise<Attempt> {
   const r = await getJson(url)
@@ -128,89 +132,69 @@ async function fromTxlist(url: string, address: string): Promise<Attempt> {
     complete: rows.length < PAGE,
     txs: rows
       .filter(t => t.hash && t.from?.toLowerCase() === me)
-      .map(t => ({
-        hash: t.hash!,
-        blockNumber: t.blockNumber ?? "",
-        timestamp: isoFromSeconds(t.timeStamp),
-        to: t.to || null,
-        failed: t.isError === "1" || t.txreceipt_status === "0",
-        method: methodName(t.functionName) ?? commonName(t.input),
-        selector: selectorOf(t.input),
-        plainTransfer: !t.input || t.input === "0x",
-      })),
+      .map(t => {
+        const call = describeCall(t.input)
+        return {
+          hash: t.hash!,
+          nonce: Number(t.nonce ?? -1),
+          blockNumber: t.blockNumber ?? "",
+          timestamp: isoFromSeconds(t.timeStamp),
+          to: t.to || null,
+          failed: t.isError === "1" || t.txreceipt_status === "0",
+          ...call,
+          method: methodName(t.functionName) ?? call.method,
+        }
+      }),
   }
 }
 
-async function fromMoralis(address: string, chain: string, key: string): Promise<Attempt> {
-  const r = await getJson(`https://deep-index.moralis.io/api/v2.2/${address}?chain=${chain}&limit=${PAGE}`, { "X-API-Key": key })
-  if ("error" in r) return { kind: "failed", reason: r.error }
-  const rows = (r.body as { result?: unknown } | null)?.result
-  if (!Array.isArray(rows)) return { kind: "failed", reason: "gave no list" }
-  const me = address.toLowerCase()
-  return {
-    kind: "ok",
-    complete: rows.length < PAGE,
-    txs: (rows as Record<string, string | null | undefined>[])
-      .filter(t => t.hash && t.from_address?.toLowerCase() === me)
-      .map(t => ({
-        hash: t.hash!,
-        blockNumber: t.block_number ?? "",
-        timestamp: isoFromText(t.block_timestamp ?? undefined),
-        to: t.to_address || null,
-        failed: t.receipt_status !== "1",
-        method: commonName(t.input),
-        selector: selectorOf(t.input),
-        plainTransfer: t.input === "0x",
-      })),
-  }
-}
-
-async function fromArchiveNode(address: string, chainId: string): Promise<Attempt> {
-  try {
-    const h = await rpcSentHistory(address, chainId, 5)
-    return {
-      kind: "ok",
-      complete: h.txs.length >= h.sent,
-      txs: h.txs.map(t => ({
-        hash: t.hash, blockNumber: t.blockNumber, timestamp: isoFromText(t.timestamp), to: t.to,
-        failed: t.status === "failed", method: t.method ?? null, selector: null, plainTransfer: false,
-      })),
-    }
-  } catch (e) {
-    return { kind: "failed", reason: e instanceof Error ? e.message : "did not answer" }
-  }
-}
-
-/** Every source that could answer for this chain, best first. */
-function sourcesFor(address: string, chainId: string): (() => Promise<Attempt>)[] {
-  const cfg = CHAIN_CONFIGS[chainId]
-  if (!cfg) return []
-  const out: (() => Promise<Attempt>)[] = []
+/** Ready-made lists: further back and with function names, but often minutes behind. */
+async function fromExplorers(address: string, chainId: string): Promise<Attempt> {
   const qs = `module=account&action=txlist&address=${address}&sort=desc&page=1&offset=${PAGE}`
-  const base = HISTORY_BASES[cfg.id]
-  if (base) out.push(() => fromTxlist(`${base}?${qs}`, address))
-  const etherscan = process.env.ETHERSCAN_API_KEY
-  if (etherscan) out.push(() => fromTxlist(`https://api.etherscan.io/v2/api?chainid=${parseInt(cfg.id, 16)}&${qs}&apikey=${etherscan}`, address))
-  const moralis = process.env.MORALIS_API_KEY
-  if (moralis && cfg.moralisChain) out.push(() => fromMoralis(address, cfg.moralisChain!, moralis))
-  if (cfg.rpcHistory) out.push(() => fromArchiveNode(address, cfg.id))
-  return out
-}
-
-/** Whether a wallet's history can be read on this chain in this environment. */
-export function historyCoverage(chainId: string): boolean {
-  return sourcesFor("", chainId).length > 0
-}
-
-/** A wallet's sent transactions, or a plain statement that they were not read. */
-export async function readSentHistory(address: string, chainId: string): Promise<SentHistoryRead> {
-  const sources = sourcesFor(address, chainId)
-  if (sources.length === 0) return { kind: "unsupported" }
-  let reason = "no source answered"
-  for (const read of sources) {
-    const a = await read()
-    if (a.kind === "ok") return a
-    reason = a.reason
+  const base = HISTORY_BASES[chainId]
+  const key = process.env.ETHERSCAN_API_KEY
+  let last: Attempt = { kind: "failed", reason: "no explorer covers this network" }
+  for (const url of [
+    ...(base ? [`${base}?${qs}`] : []),
+    ...(key ? [`https://api.etherscan.io/v2/api?chainid=${parseInt(chainId, 16)}&${qs}&apikey=${key}`] : []),
+  ]) {
+    last = await fromTxlist(url, address)
+    if (last.kind === "ok") return last
   }
-  return { kind: "unavailable", reason }
+  return last
+}
+
+/**
+ * A wallet's sent transactions, or a plain statement that they were not read.
+ *
+ * AN EXPLORER'S LIST IS CHECKED BEFORE IT IS BELIEVED. People ask minutes after
+ * something fails, and that is exactly the part a lagging explorer is missing:
+ * on 2026-12-16 two of them returned clean lists for wallets whose last
+ * transaction had just failed. The wallet's own count says how many there
+ * should be, so a list that stops short is topped up from the network.
+ */
+export async function readSentHistory(address: string, chainId: string): Promise<SentHistoryRead> {
+  const id = CHAIN_CONFIGS[chainId]?.id
+  if (!id) return { kind: "unavailable", reason: "not a network we read" }
+  const [listed, count] = await Promise.all([fromExplorers(address, id), askNodes(nodesFor(id, true), "eth_getTransactionCount", [address, "latest"])])
+  const total = count.answered && typeof count.result === "string" ? Number(count.result) : null
+  const reach = (txs: SentTx[], complete: boolean) => { const at = complete ? null : txs.at(-1)?.timestamp; return at ? { since: at } : {} }
+  if (listed.kind === "ok" && total !== null && (listed.txs[0]?.nonce ?? -1) + 1 >= total) return { ...listed, ...reach(listed.txs, listed.complete) }
+
+  try {
+    const lately = await recentSent(address, id)
+    if (listed.kind !== "ok") {
+      const { since, ...rest } = lately
+      return { kind: "ok", ...rest, days: RECENT_DAYS, ...(rest.complete ? {} : { since }) }
+    }
+    const txs = [...new Map([...lately.txs, ...listed.txs].map(t => [t.hash, t])).values()].sort((a, b) => b.nonce - a.nonce)
+    // The network was asked for the newest few only, so there can be some between the two lists.
+    const oldest = lately.txs.at(-1)
+    const gap = !!oldest && oldest.nonce > (listed.txs[0]?.nonce ?? -1) + 1
+    const complete = total !== null && txs.length >= total
+    return { kind: "ok", txs, complete, ...(gap ? { behind: true as const } : {}), ...reach(txs, complete) }
+  } catch (e) {
+    if (listed.kind === "ok") return { ...listed, complete: false, behind: true }
+    return { kind: "unavailable", reason: e instanceof Error ? e.message : "did not answer" }
+  }
 }
