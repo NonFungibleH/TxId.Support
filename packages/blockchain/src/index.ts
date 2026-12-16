@@ -61,3 +61,6 @@ export { ARC, isArc, routedTargets, readUsdcBlocklisted, arcRevertExplanation } 
 export type { BlocklistRead } from "./arc"
 export { rpcSentHistory } from "./rpc-history"
 export type { SentHistory } from "./rpc-history"
+export { readSentHistory, historyCoverage } from "./sent-history"
+export { canRefuseQuietly, quietRefusals, type QuietCheck } from "./quiet-refusal"
+export type { SentTx, SentHistoryRead } from "./sent-history"

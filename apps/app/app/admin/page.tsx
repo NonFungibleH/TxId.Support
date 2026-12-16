@@ -221,6 +221,9 @@ export default async function AdminPage() {
         <h1 className="text-3xl font-bold">Admin Console</h1>
         <p className="text-muted-foreground mt-1">Logged in as {primaryEmail}</p>
         <div className="mt-3 flex flex-wrap gap-2">
+          <Link href="/admin/desks" className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:border-indigo-500/40 hover:text-indigo-400 transition-colors">
+            Support pages →
+          </Link>
           <Link href="/admin/roadmap" className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:border-indigo-500/40 hover:text-indigo-400 transition-colors">
             Product roadmap →
           </Link>

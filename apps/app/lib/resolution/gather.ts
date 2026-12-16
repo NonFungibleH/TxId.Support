@@ -23,6 +23,8 @@ export interface ResolveByHashOptions extends CallerContext {
   chain?: string
   /** Watched contracts, so protocol error maps apply to Move aborts. */
   watchedContracts?: readonly { address: string; chain: string }[]
+  /** Also ask a node with full history. For a person waiting on one old transaction. */
+  thorough?: boolean
 }
 
 /**
@@ -33,7 +35,7 @@ export interface ResolveByHashOptions extends CallerContext {
  * that says "we could not determine this".
  */
 export async function resolveByHash(hash: string, opts: ResolveByHashOptions = {}): Promise<Resolution> {
-  const { chain, watchedContracts, ...ctx } = opts
+  const { chain, watchedContracts, thorough, ...ctx } = opts
   const wantsAptos = !chain || chain === "aptos"
   const wantsEvm = !chain || chain !== "aptos"
 
@@ -48,7 +50,7 @@ export async function resolveByHash(hash: string, opts: ResolveByHashOptions = {
       // asserts `onchain: "not_found"` and therefore a custody claim an
       // integrator draws a button from. The Aptos arm below already keeps the
       // two apart; this one did not.
-      ? diagnoseTransaction(hash, chain && chain !== "aptos" ? chain : undefined)
+      ? diagnoseTransaction(hash, chain && chain !== "aptos" ? chain : undefined, thorough ? { thorough } : {})
           .catch(() => "threw" as const)
       : Promise.resolve(null),
     wantsAptos

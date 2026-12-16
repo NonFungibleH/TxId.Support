@@ -3,6 +3,7 @@ import { sanitizeChainText } from "./text"
 import type { DecodedRevert } from "./types"
 import { explorerQuery, explorerRead } from "./blockscout"
 import { functionSelector } from "./keccak"
+import { nodesFor } from "./nodes"
 
 const ERROR_SELECTOR = "08c379a0" // Error(string)
 const PANIC_SELECTOR = "4e487b71" // Panic(uint256)
@@ -213,8 +214,10 @@ export async function decodeTxRevert(params: {
   chainId: string
   /** Pre-loaded ABI JSON string — skips block explorer fetch if provided */
   preloadedAbi?: string
+  /** Also try a node with full history when the usual one cannot replay it. */
+  thorough?: boolean
 }): Promise<DecodedRevert> {
-  const { from, to, value, input, blockNumber, gasUsed, gasLimit, chainId, preloadedAbi } = params
+  const { from, to, value, input, blockNumber, gasUsed, gasLimit, chainId, preloadedAbi, thorough } = params
   const chain = CHAIN_CONFIGS[chainId]
 
   const gasUsedN = parseInt(gasUsed, 10) || 0
@@ -259,7 +262,11 @@ export async function decodeTxRevert(params: {
   }
 
   // Replay via eth_call to get the encoded revert reason
-  const probe = await fetchRevertHex(from, to, value, input, blockNumber, chain.rpcUrl)
+  let probe: RevertProbe = { ran: false, note: "no node asked" }
+  for (const url of nodesFor(chainId, thorough)) {
+    probe = await fetchRevertHex(from, to, value, input, blockNumber, url)
+    if (probe.ran) break
+  }
 
   if (!probe.ran) {
     return {

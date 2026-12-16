@@ -28,9 +28,11 @@ export interface TxDiagnosis {
   /** The recommended next step (null when there's nothing to fix). */
   fix: string | null
   tokenTransfers: Array<{ token: string; symbol?: string; from: string; to: string; value: string; kind: string }>
-  gas: { verdict: string | null; effectiveGwei?: string }
+  gas: { verdict: string | null; effectiveGwei?: string; limit?: number }
   /** Decoded function name that was called, when known. */
   method: string | null
+  /** True when the node would not replay the failure, so its reason was never READ. */
+  reasonUnread?: true
   /** Chains that could not be asked at all. "Checked" would be a lie for these. */
   unreachableChains?: string[]
 }
@@ -91,7 +93,7 @@ function fixForPending(cause: string): string {
  * pending / not-found, decodes the revert reason, and attaches token transfers
  * and a gas verdict.
  */
-export async function diagnoseTransaction(hash: string, chainOverride?: string): Promise<TxDiagnosis> {
+export async function diagnoseTransaction(hash: string, chainOverride?: string, opts: { thorough?: boolean } = {}): Promise<TxDiagnosis> {
   const candidates = chainOverride && CHAIN_CONFIGS[chainOverride] ? [chainOverride] : DEFAULT_CHAINS
 
   // Find the chain the tx is mined on (highest-priority hit).
@@ -100,7 +102,7 @@ export async function diagnoseTransaction(hash: string, chainOverride?: string):
   const results = await Promise.all(
     candidates.map(async (id) => ({
       id,
-      tx: await getTransactionByHash(hash, id).catch((e: unknown) =>
+      tx: await getTransactionByHash(hash, id, {}, opts).catch((e: unknown) =>
         e instanceof LookupUnavailableError ? ("unreachable" as const) : null,
       ),
     })),
@@ -152,8 +154,10 @@ export async function diagnoseTransaction(hash: string, chainOverride?: string):
       gas: {
         verdict: enrichment?.gas?.verdict ?? null,
         ...(enrichment?.gas?.effectiveGwei ? { effectiveGwei: enrichment.gas.effectiveGwei } : {}),
+        ...(failed && Number(tx.gasLimit) > 0 ? { limit: Number(tx.gasLimit) } : {}),
       },
       method: tx.method ?? enrichment?.method ?? null,
+      ...(failed && rev?.replayUnavailable ? { reasonUnread: true as const } : {}),
     }
   }
 

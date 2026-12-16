@@ -47,6 +47,8 @@ describe("middleware public routes", () => {
     ["/api/chat", "publishable key plus origin guard"],
     ["/api/telegram", "Telegram secret-token header"],
     ["/api/stripe", "webhook signature"],
+    ["/desk", "unguessable link in the path"],
+    ["/api/desk", "unguessable link in the path"],
   ])("%s bypasses Clerk (it authenticates itself: %s)", route => {
     expect(isPublic(route)).toBe(true)
   })
@@ -54,6 +56,7 @@ describe("middleware public routes", () => {
   it.each([
     ["/api/conversations", "dashboard-only, must stay behind Clerk"],
     ["/api/console/audit", "writes the access log as the signed-in actor"],
+    ["/admin/desks", "hands out every desk's link"],
     ["/console", "the authenticated Console, never the demo's public rule"],
   ])("%s stays protected (%s)", route => {
     expect(isPublic(route)).toBe(false)

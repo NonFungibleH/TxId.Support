@@ -1145,6 +1145,17 @@ When a product fact changes (chains, plans, limits), update BOTH systems plus th
 - **Public share page** `txid.support/d/[key]` (`apps/web/app/d/[key]`, noindex) — the prospect drags the same bookmarklet from there to try the demo on their own site, no account (publicDemo makes it work).
 - Covers branding + watched contracts (real on-chain diagnosis) + **docs/RAG** (`addDemoDocs` crawls + embeds the prospect's docs into the demo's knowledge base). The crawl+embed core was extracted to `lib/ingest-core.ts` (`crawlAndIngestCore`, auth-free, NOT a server action) and is shared by both the org-scoped `crawlAndIngest` action and the admin `addDemoDocs` — same proven pipeline, two auth wrappers.
 
+### Support pages (`/desk/[link]`, managed at `/admin/desks`)
+One private page per protocol, for that protocol's own support team: paste a customer's wallet or transaction, get the reason and a reply to send. Rules only, no AI calls. Migration `20261216000001_support_desks.sql`.
+
+- **The link is the credential.** No login. `makeLink` adds 16 unguessable characters; "New link" in the admin page retires a leaked one. Off and unknown links both 404. `noindex` is sent as a meta tag AND an `X-Robots-Tag` header, and the referrer is withheld so an explorer never sees the address.
+- **What is recorded:** that a page was used and what came of it. Never the wallet, transaction or pasted text. Our own visits are stored with `by_operator` and left out of every usage figure.
+- **`thorough: true` is only passed here.** It adds full-history nodes (`packages/blockchain/src/nodes.ts`) so an old failure can be replayed. The widget and `/api/v1/resolve` still use the default node list.
+- **A success can be a refusal.** Compound v2 style markets return an error number and emit `Failure(error, info, detail)` instead of reverting, so explorers show Success and nothing happened. `quiet-refusal.ts` reads it, and only when the contract the person CALLED emitted it. The widget and API do not check for this yet.
+- **Coverage:** every EVM mainnet plus Aptos. Wallet lists need `MORALIS_API_KEY` on Base, BNB Chain, Polygon, Arbitrum and Monad; HyperEVM, Plasma and Robinhood Chain take a transaction only. The page says which.
+- `/desk/demo` shows an invented protocol on previews and locally. It is a 404 in production.
+- **This repo is public.** Never commit a page link, or a list of who has one.
+
 ### Security & trust marketing
 - `apps/web/app/security/page.tsx` — /security page for buyer security reviews: Safe-by-design vs Ask-and-verify framing, data handling, subprocessors (keep in sync with /privacy).
 - Framing rule: sanctions screening + contract verification are ON-REQUEST tools (user asks, bot checks live and cites source) — never describe them as proactive interception.

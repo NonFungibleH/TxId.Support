@@ -114,6 +114,11 @@ describe("classification: real failures TxID already diagnoses", () => {
     expect(r.recommended_action).toBe("ADJUST_SLIPPAGE")
   })
 
+  // Seen on Avalanche: an aggregator spells it with spaces, Uniswap v3 differently again.
+  it.each(["YakRouter: Insufficient output amount", "Too little received", "InsufficientOutputAmount(uint256,uint256)"])("knows %s is slippage", reason => {
+    expect(resolve(base({ chain: "0x1", onchain: "failure", revert: { cause: "revert_reason", reason } })).txid_code).toBe("TXID-5001")
+  })
+
   it("maps an allowance revert to APPROVAL, not BALANCE", () => {
     const r = resolve(base({
       onchain: "failure",

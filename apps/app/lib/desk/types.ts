@@ -1,0 +1,85 @@
+/**
+ * A support desk: one private page for one protocol's support team. They paste
+ * what a customer sent them, and get the reason it failed and a reply to send.
+ */
+
+export interface DeskContract {
+  address: string
+  /** Chain id ("0xa86a") or "aptos". */
+  chain: string
+  name: string
+}
+
+export interface Desk {
+  id: string
+  name: string
+  /** Last part of the page's address. Unguessable: whoever has it has the page. */
+  link: string
+  chains: string[]
+  contracts: DeskContract[]
+  website: string | null
+  /** A real transaction to try first, so the page never opens empty. */
+  example: string | null
+  enabled: boolean
+}
+
+export interface DeskTx {
+  hash: string
+  chain: string
+  at: string | null
+  /** What they were doing, in words: "Repay borrow", "Sent AVAX". */
+  action: string
+  /** The protocol's own name for the contract, when it is one of theirs. */
+  contractName: string | null
+  failed: boolean
+  /** Refused by the contract, though every explorer calls it a success. Counted as failed. */
+  quiet?: true
+  url: string | null
+}
+
+export interface DeskNetwork {
+  chain: string
+  name: string
+  /**
+   * `read`: a source answered. `unavailable`: nobody did, so nothing can be
+   * said about this wallet here. `unsupported`: we cannot list a wallet's
+   * history on this network, only look up one transaction.
+   */
+  status: "read" | "unavailable" | "unsupported"
+  /** Some may have been refused without being marked failed, and we could not check. */
+  quietUnchecked?: true
+  /** How many sent transactions were looked at. */
+  checked: number
+  failed: number
+  /** False when older transactions exist beyond the ones looked at. */
+  complete: boolean
+  txs: DeskTx[]
+}
+
+export interface DeskAnswer {
+  hash: string
+  outcome: "failed" | "succeeded" | "pending" | "not_found" | "unknown"
+  chain: string | null
+  chainName: string | null
+  /** What they were doing, when the engine could name it. */
+  action: string | null
+  /** One line for the support person. */
+  title: string
+  /** Why, in a sentence or two. Our words, never text from the chain. */
+  why: string
+  /** Ready to paste to the customer. Null when there is nothing safe to say. */
+  reply: string | null
+  code: string | null
+  /** What the chain or contract returned. Untrusted text: shown to the team, never in a reply. */
+  technical: string | null
+  url: string | null
+  /** Refused by the contract, though every explorer calls it a success. */
+  quiet?: true
+  /** Set when it was found on a network this protocol is not on. */
+  otherNetwork?: boolean
+}
+
+export type DeskLookup =
+  | { kind: "wallet"; address: string; networks: DeskNetwork[] }
+  | { kind: "transaction"; answer: DeskAnswer }
+  | { kind: "invalid"; message: string }

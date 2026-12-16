@@ -41,6 +41,8 @@ export const EXPECTED_TABLES: Record<string, string> = {
   org_members: "Roles fall back to the default for everyone",
   doc_sources: "Change detection, so every crawl re-embeds everything",
   ticket_events: "Ticket history and assignment",
+  support_desks: "Every support desk page",
+  support_desk_events: "Support desk usage figures, which read as nobody using them",
 }
 
 export interface SchemaReport {

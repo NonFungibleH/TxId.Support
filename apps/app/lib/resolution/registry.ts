@@ -267,6 +267,27 @@ export const REGISTRY: Record<string, RegistryEntry> = Object.fromEntries(
       next_step: "Retry. If it keeps happening, allow a little more slippage or submit with a higher fee so it lands sooner.",
     }),
     E({
+      code: "TXID-5010", cause: "PROTOCOL_LIMIT_REACHED", category: "PROTOCOL_CONDITION",
+      custody: "unchanged", next_action_owner: "protocol", retryable: "after_change", recommended_action: "WAIT",
+      summary: "The protocol has reached its own limit for this action.",
+      detail: "Lending markets cap how much can be borrowed or supplied in total. The cap is full, so it is not a problem with the wallet or the amount of collateral.",
+      next_step: "Try a smaller amount or a different market, or wait until there is room under the cap.",
+    }),
+    E({
+      code: "TXID-5011", cause: "PLAIN_TRANSFER_TO_CONTRACT", category: "PROTOCOL_CONDITION",
+      custody: "unchanged", next_action_owner: "user", retryable: "no", recommended_action: "CONTACT_SUPPORT",
+      summary: "Coins were sent straight to a contract address, and the contract did not accept them.",
+      detail: "This was a plain wallet transfer rather than an action in an app, so the contract was not told what to do with the money. The transfer was reversed and only the network fee was spent.",
+      next_step: "Do not send it again. Start the action from the app instead.",
+    }),
+    E({
+      code: "TXID-5012", cause: "COLLATERAL_TOO_LOW", category: "PROTOCOL_CONDITION",
+      custody: "unchanged", next_action_owner: "user", retryable: "after_change", recommended_action: "REDUCE_AMOUNT",
+      summary: "This would have left the loan without enough collateral.",
+      detail: "Lending markets refuse anything that leaves a loan under-backed. That covers borrowing more, and also withdrawing assets that are backing a loan already taken.",
+      next_step: "Add collateral, repay some of the loan, or use a smaller amount.",
+    }),
+    E({
       code: "TXID-5008", cause: "PROTOCOL_RULE_REJECTED", category: "PROTOCOL_CONDITION",
       custody: "unchanged", next_action_owner: "user", retryable: "after_change", recommended_action: "CONTACT_SUPPORT",
       summary: "The protocol rejected this action under one of its own rules.",

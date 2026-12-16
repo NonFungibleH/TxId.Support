@@ -9,6 +9,7 @@ import { LookupUnavailableError } from "./errors"
 import { sanitizeChainText } from "./text"
 import type { TokenBalance, NativeBalance, Transaction, DecodedRevert } from "./types"
 import { decodeTxRevert } from "./decoder"
+import { askNodes, nodesFor, type NodeAnswer } from "./nodes"
 import type { WalletApproval } from "./wallet"
 
 function bsBase(chainId: string): string | null {
@@ -32,33 +33,18 @@ async function bsGet(chainId: string, path: string): Promise<unknown | null> {
  * a node that timed out has said nothing. The Moralis path learned to tell
  * them apart; this path serves Etherlink and must not be the exception.
  */
-async function rpcProbe(chainId: string, method: string, params: unknown[]): Promise<{ answered: true; result: unknown } | { answered: false }> {
-  const url = CHAIN_CONFIGS[chainId]?.rpcUrl
-  if (!url) return { answered: false }
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(8000),
-    })
-    if (!res.ok) return { answered: false }
-    const body = (await res.json()) as { result?: unknown; error?: unknown }
-    if (body.error && body.result === undefined) return { answered: false }
-    return { answered: true, result: body.result === undefined ? null : body.result }
-  } catch {
-    return { answered: false }
-  }
+async function rpcProbe(chainId: string, method: string, params: unknown[], thorough = false): Promise<NodeAnswer> {
+  return askNodes(nodesFor(chainId, thorough), method, params)
 }
 
 /** Result or null, for the secondary reads whose absence is handled locally. */
-async function rpc(chainId: string, method: string, params: unknown[]): Promise<string | null> {
-  const p = await rpcProbe(chainId, method, params)
+async function rpc(chainId: string, method: string, params: unknown[], thorough = false): Promise<string | null> {
+  const p = await rpcProbe(chainId, method, params, thorough)
   return p.answered && p.result !== null ? (p.result as string) : null
 }
 
-async function rpcObj<T>(chainId: string, method: string, params: unknown[]): Promise<T | null> {
-  return (await rpc(chainId, method, params)) as T | null
+async function rpcObj<T>(chainId: string, method: string, params: unknown[], thorough = false): Promise<T | null> {
+  return (await rpc(chainId, method, params, thorough)) as T | null
 }
 
 function fmtNative(rawWei: bigint): string {
@@ -192,15 +178,19 @@ export async function bsTransactionByHash(
   hash: string,
   chainId: string,
   knownAbis: Record<string, string> = {},
+  { thorough = false }: { thorough?: boolean } = {},
 ): Promise<Transaction | null> {
   // The one read whose failure must not be mistaken for an answer.
-  const first = await rpcProbe(chainId, "eth_getTransactionByHash", [hash])
+  const first = await rpcProbe(chainId, "eth_getTransactionByHash", [hash], thorough)
   if (!first.answered) throw new LookupUnavailableError(chainId)
   const tx = first.result as { blockNumber?: string; from?: string; to?: string | null; value?: string; gas?: string; input?: string } | null
-  if (!tx?.from) return null
+  // Not mined yet is not "failed". The pending path explains it.
+  if (!tx?.from || !tx.blockNumber) return null
   const receipt = await rpcObj<{ status?: string; gasUsed?: string; blockNumber?: string }>(
-    chainId, "eth_getTransactionReceipt", [hash],
+    chainId, "eth_getTransactionReceipt", [hash], thorough,
   )
+  // Mined with no receipt means nobody has said whether it worked.
+  if (!receipt) throw new LookupUnavailableError(chainId)
   const symbol = nativeSymbol(chainId)
 
   const toDec = (h?: string) => (h ? BigInt(h).toString() : "0")
@@ -215,7 +205,7 @@ export async function bsTransactionByHash(
   // Block timestamp (ISO) from the block header.
   let timestamp = ""
   if (tx.blockNumber) {
-    const block = await rpcObj<{ timestamp?: string }>(chainId, "eth_getBlockByNumber", [tx.blockNumber, false])
+    const block = await rpcObj<{ timestamp?: string }>(chainId, "eth_getBlockByNumber", [tx.blockNumber, false], thorough)
     if (block?.timestamp) timestamp = new Date(Number(BigInt(block.timestamp)) * 1000).toISOString()
   }
 
@@ -232,6 +222,7 @@ export async function bsTransactionByHash(
       gasLimit,
       chainId,
       ...(abi ? { preloadedAbi: abi } : {}),
+      ...(thorough ? { thorough: true } : {}),
     }).catch(() => undefined)
   }
 

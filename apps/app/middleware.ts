@@ -19,6 +19,11 @@ const isPublicRoute = createRouteMatcher([
   // so authenticated pages render blank on a *.vercel.app host. The page itself
   // 404s in production and reads fixtures, never the database.
   "/console-demo(.*)",
+  // Support desks: a protocol's support team opens these with no account. The
+  // unguessable link in the path is the credential, checked by the page and the
+  // route themselves. /admin/desks, which hands the links out, is NOT here.
+  "/desk(.*)",
+  "/api/desk(.*)",
   "/api/chat(.*)",
   "/api/check(.*)",
   "/api/widget-config(.*)",
