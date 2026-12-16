@@ -21,6 +21,32 @@ export interface Desk {
   /** A real transaction to try first, so the page never opens empty. */
   example: string | null
   enabled: boolean
+  /** A small image as a data address. Never a link: opening the page must not tell anyone else. */
+  logo: string | null
+  /** "#rrggbb". The button colour, and the page colour. */
+  accent: string | null
+  background: string | null
+  /** Where the contract list came from, and the day it was last checked against it. */
+  contractsSource: string | null
+  contractsCheckedOn: string | null
+}
+
+/** One network's pulse. `seconds` is the age of its newest block; null when no node would say. */
+export interface DeskPulse {
+  name: string
+  seconds: number | null
+}
+
+/** An address that turned out to be a contract, not a customer. */
+export interface DeskContractCheck {
+  address: string
+  /** Where it is on this protocol's own list. Empty means it is not on it. */
+  known: { chain: string; chainName: string; name: string; url: string | null }[]
+  /** Networks where a contract was found at this address. */
+  foundOn: string[]
+  /** False when we hold no list for this protocol, so "not on it" would say nothing. */
+  haveList: boolean
+  reply: string | null
 }
 
 export interface DeskTx {
@@ -82,4 +108,5 @@ export interface DeskAnswer {
 export type DeskLookup =
   | { kind: "wallet"; address: string; networks: DeskNetwork[] }
   | { kind: "transaction"; answer: DeskAnswer }
+  | { kind: "contract"; check: DeskContractCheck }
   | { kind: "invalid"; message: string }

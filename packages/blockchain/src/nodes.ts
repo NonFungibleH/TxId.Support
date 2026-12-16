@@ -30,13 +30,26 @@ const FULL_HISTORY: Record<string, string> = {
   "0x1388": "https://mantle.gateway.tenderly.co",
 }
 
+/**
+ * A second one from somebody else, for the four networks whose own node keeps
+ * no history. Without it a single free service refusing us (it answers 429
+ * under load) loses the reason for every failure on these.
+ */
+const FULL_HISTORY_BACKUP: Record<string, string> = {
+  "0x1": "https://eth-pokt.nodies.app",
+  "0x38": "https://bsc-mainnet.public.blastapi.io",
+  "0x89": "https://polygon.drpc.org",
+  "0xa4b1": "https://arb-pokt.nodies.app",
+}
+
 /** The nodes to ask, best first. A node set in RPC_URLS always goes first. */
 export function nodesFor(chainId: string, thorough = false): string[] {
   const cfg = CHAIN_CONFIGS[chainId]
   if (!cfg?.rpcUrl) return []
   const full = thorough ? FULL_HISTORY[cfg.id] : undefined
   if (!full || full === cfg.rpcUrl) return [cfg.rpcUrl]
-  return hasOwnRpc(cfg.id) ? [cfg.rpcUrl, full] : [full, cfg.rpcUrl]
+  const free = FULL_HISTORY_BACKUP[cfg.id] ? [full, FULL_HISTORY_BACKUP[cfg.id]!] : [full]
+  return hasOwnRpc(cfg.id) ? [cfg.rpcUrl, ...free] : [...free, cfg.rpcUrl]
 }
 
 export type NodeAnswer = { answered: true; result: unknown } | { answered: false }

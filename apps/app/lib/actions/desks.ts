@@ -22,6 +22,10 @@ export interface DeskSummary {
   contracts: DeskContract[]
   website: string | null
   example: string | null
+  logo: string | null
+  accent: string | null
+  background: string | null
+  contractsSource: string | null
   enabled: boolean
   stage: DeskStage
   namingAgreedAt: string | null
@@ -41,6 +45,9 @@ const note = (event: string, e: DbError) => log.error(event, undefined, { code: 
 
 function failed(event: string, error: DbError): Result {
   note(event, error)
+  if (["PGRST204", "42703"].includes(error.code ?? "")) {
+    return { ok: false, error: "The database needs an update first: run supabase/migrations/20261217000001_support_desk_branding.sql." }
+  }
   return { ok: false, error: "That didn't save. Please try again." }
 }
 
@@ -86,8 +93,19 @@ export async function saveDesk(id: string | null, input: DeskInput): Promise<Res
   await assertAdmin()
   const read = readDeskInput(input)
   if (!read.ok) return read
-  if (id) return update(id, { ...read.fields })
-  const { error } = await deskDb().from("support_desks").insert({ ...read.fields, link: makeLink(read.fields.name), enabled: true })
+  const { fields } = read
+  // The date on the page says when the list was last checked, so it moves only
+  // when the list or its source does.
+  const list = (contracts: unknown, source: unknown) => JSON.stringify([contracts ?? [], source ?? null])
+  const today = new Date().toISOString().slice(0, 10)
+  const checked = (was: string | null) => (fields.contracts.length === 0 ? { contracts_checked_on: null } : was === list(fields.contracts, fields.contracts_source) ? {} : { contracts_checked_on: today })
+  if (id) {
+    const old = await deskDb().from("support_desks").select("*").eq("id", id).maybeSingle()
+    if (old.error || !old.data) return failed("desk.update_failed", old.error ?? { message: "not found" })
+    const before = toDesk(old.data as DeskRow)
+    return update(id, { ...fields, ...checked(list(before.contracts, before.contractsSource)) })
+  }
+  const { error } = await deskDb().from("support_desks").insert({ ...fields, ...checked(null), link: makeLink(fields.name), enabled: true })
   if (error) return failed("desk.create_failed", error)
   revalidatePath("/admin/desks")
   return { ok: true }

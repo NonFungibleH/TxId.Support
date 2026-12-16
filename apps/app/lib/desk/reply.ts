@@ -132,6 +132,16 @@ function wordingFor(r: Pick<Resolution, "txid_code" | "evidence" | "raw">): Word
   return WORDING[r.txid_code]
 }
 
+/**
+ * The contract's own message, for the support person's eyes only: never for the
+ * reply. `raw` carries OUR note instead when there was no message, and quoting
+ * that back would put words in the contract's mouth.
+ */
+export function contractSaid(r: Pick<Resolution, "raw">): string | null {
+  const raw = (r.raw ?? "").trim()
+  return raw && raw.length <= 120 && !/^(the (smart )?contract|the revert|this transaction|reverted without)\b/i.test(raw) ? raw : null
+}
+
 /** Whether we have our own words for this failure, or only know that it failed. */
 export const hasWording = (r: Pick<Resolution, "txid_code">): boolean => !!WORDING[r.txid_code]
 

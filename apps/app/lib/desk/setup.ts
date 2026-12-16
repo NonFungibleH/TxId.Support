@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto"
+import { HEX } from "./brand"
 import { DESK_CHAINS, isDeskChain } from "./chains"
 import type { DeskContract } from "./types"
 
@@ -11,6 +12,10 @@ export function makeLink(name: string): string {
   return `${slug}-${Array.from(randomBytes(16), b => ALPHABET[b % 32]).join("")}`
 }
 
+/** A small picture as a data address. No SVG: it can carry script, and this is shown on a page with their name on it. */
+export const LOGO = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/
+const LOGO_MAX = 90_000
+
 export interface DeskInput {
   name: string
   chains: string[]
@@ -18,6 +23,10 @@ export interface DeskInput {
   example: string
   /** One per line: network, address, name. */
   contracts: string
+  contractsSource: string
+  logo: string
+  accent: string
+  background: string
 }
 
 export interface DeskFields {
@@ -26,6 +35,19 @@ export interface DeskFields {
   website: string | null
   example: string | null
   contracts: DeskContract[]
+  contracts_source: string | null
+  logo: string | null
+  accent: string | null
+  background: string | null
+}
+
+function webAddress(raw: string): string | null {
+  try {
+    const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`)
+    return u.hostname.includes(".") ? `https://${u.host}${u.pathname === "/" ? "" : u.pathname}` : null
+  } catch {
+    return null
+  }
 }
 
 /** Check what was typed into the admin form. Says what is wrong, in words. */
@@ -36,16 +58,19 @@ export function readDeskInput(i: DeskInput): { ok: true; fields: DeskFields } | 
   const chains = [...new Set(i.chains.filter(isDeskChain))]
   if (chains.length === 0) return no("Pick at least one network.")
 
-  let website: string | null = null
-  if (i.website.trim()) {
-    try {
-      const u = new URL(/^https?:\/\//i.test(i.website.trim()) ? i.website.trim() : `https://${i.website.trim()}`)
-      if (!u.hostname.includes(".")) throw new Error()
-      website = `https://${u.host}${u.pathname === "/" ? "" : u.pathname}`
-    } catch {
-      return no("That website address doesn't look right.")
-    }
+  const website = i.website.trim() ? webAddress(i.website.trim()) : null
+  if (i.website.trim() && !website) return no("That website address doesn't look right.")
+  const source = i.contractsSource.trim() ? webAddress(i.contractsSource.trim()) : null
+  if (i.contractsSource.trim() && !source) return no("The link for where the contracts came from doesn't look right.")
+
+  const colours: (string | null)[] = []
+  for (const [what, raw] of [["button", i.accent], ["page", i.background]] as const) {
+    const c = raw.trim().toLowerCase().replace(/^(?!#)/, "#")
+    if (raw.trim() && !HEX.test(c)) return no(`The ${what} colour needs to look like #1a2b3c.`)
+    colours.push(raw.trim() ? c : null)
   }
+  const logo = i.logo || null
+  if (logo && (logo.length > LOGO_MAX || !LOGO.test(logo))) return no("That logo can't be used. Try a smaller PNG.")
 
   let example: string | null = null
   if (i.example.trim()) {
@@ -64,6 +89,6 @@ export function readDeskInput(i: DeskInput): { ok: true; fields: DeskFields } | 
     if (!label || label.length > 60) return no(`Contract line ${n + 1}: add a short name after the address.`)
     contracts.push({ chain: chain.id, address, name: label })
   }
-  if (contracts.length > 60) return no("That's more than 60 contracts. Keep the ones customers use.")
-  return { ok: true, fields: { name, chains, website, example, contracts } }
+  if (contracts.length > 150) return no("That's more than 150 contracts. Keep the ones customers use.")
+  return { ok: true, fields: { name, chains, website, example, contracts, contracts_source: source, logo, accent: colours[0]!, background: colours[1]! } }
 }

@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { deleteDesk, replaceDeskLink, saveDesk, setDeskEnabled, setDeskStage, setNamingAgreed, type DeskStage, type DeskSummary } from "@/lib/actions/desks"
 import type { DeskInput } from "@/lib/desk/setup"
+import { DeskBrandFields } from "./DeskBrandFields"
 
 type Chain = { id: string; name: string; wallets: boolean }
 
 const STAGE: Record<DeskStage, string> = { ready: "Not contacted", contacted: "Contacted", using: "Agreed to use it", declined: "Not interested" }
-const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "" }
+const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "", accent: "", background: "" }
 const FIELD = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
 
 const urlOf = (link: string) => `${window.location.origin}/desk/${link}`
@@ -84,6 +85,8 @@ export function DesksManager({ desks, statsMissing, chains }: { desks: DeskSumma
             {shown.map(d => (
               <li key={d.id} className="p-4">
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {d.logo && <img src={d.logo} alt="" className="-mr-1 size-8 rounded-md object-contain" />}
                   <div className="min-w-[11rem] flex-1">
                     <p className="font-semibold">{d.name}</p>
                     <p className="text-sm text-muted-foreground">{d.chains.length > 3 ? `${d.chains.slice(0, 2).map(chainName).join(", ")} and ${d.chains.length - 2} more` : d.chains.map(chainName).join(", ")}</p>
@@ -111,7 +114,7 @@ export function DesksManager({ desks, statsMissing, chains }: { desks: DeskSumma
                   <div className="mt-4 space-y-4">
                     <DeskForm
                       chains={chains} id={d.id} onDone={() => setEditing(null)}
-                      initial={{ name: d.name, chains: d.chains, website: d.website ?? "", example: d.example ?? "", contracts: d.contracts.map(c => `${chainName(c.chain)}, ${c.address}, ${c.name}`).join("\n") }}
+                      initial={{ name: d.name, chains: d.chains, website: d.website ?? "", example: d.example ?? "", contracts: d.contracts.map(c => `${chainName(c.chain)}, ${c.address}, ${c.name}`).join("\n"), contractsSource: d.contractsSource ?? "", logo: d.logo ?? "", accent: d.accent ?? "", background: d.background ?? "" }}
                     />
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-4 text-sm">
                       <label className="flex items-center gap-2">
@@ -173,8 +176,12 @@ function DeskForm({ chains, initial, id, onDone }: { chains: Chain[]; initial: D
       </label>
       <label className="block space-y-1.5 text-sm font-medium">Their contracts (optional)
         <textarea value={v.contracts} onChange={e => set({ contracts: e.target.value })} rows={3} placeholder="Avalanche, 0x…, Main router" className={`${FIELD} font-mono`} />
-        <span className="block font-normal text-muted-foreground">One per line: network, address, name. These get named in the results.</span>
+        <span className="block font-normal text-muted-foreground">One per line: network, address, name. The page tells support &ldquo;yes, this is theirs&rdquo; for anything here, so only add addresses from the protocol&rsquo;s own docs.</span>
       </label>
+      <label className="block space-y-1.5 text-sm font-medium">Where the contracts came from (optional)
+        <input value={v.contractsSource} onChange={e => set({ contractsSource: e.target.value })} placeholder="docs.example.com/contracts" className={FIELD} />
+      </label>
+      <DeskBrandFields name={v.name} value={v} field={FIELD} onChange={set} />
       {error && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" size="lg" disabled={saving}>{saving ? "Saving" : id ? "Save changes" : "Create page"}</Button>

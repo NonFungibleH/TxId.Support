@@ -1,12 +1,12 @@
-import { canRefuseQuietly, getAddressUrl, getTxUrl, quietRefusals, readSentHistory, type QuietCheck } from "@txid/blockchain"
-import { errmapFor, getAptosRecentTransactions } from "@txid/aptos"
+import { addressKind, canRefuseQuietly, getAddressUrl, getTxUrl, quietRefusals, readSentHistory, secondsSinceBlock, type QuietCheck } from "@txid/blockchain"
+import { errmapFor, getAptosNetworkStatus, getAptosRecentTransactions } from "@txid/aptos"
 import { resolveByHash } from "@/lib/resolution/gather"
 import type { Resolution } from "@/lib/resolution/types"
 import { deskChain } from "./chains"
-import { customerReply, hasWording, methodOf, poolShort, pullFailed, reasonUnread, walletWasShort } from "./reply"
+import { contractSaid, customerReply, hasWording, methodOf, poolShort, pullFailed, reasonUnread, walletWasShort } from "./reply"
 import { parseQuery } from "./query"
 import { explainQuiet } from "./quiet"
-import type { Desk, DeskAnswer, DeskLookup, DeskNetwork, DeskTx } from "./types"
+import type { Desk, DeskAnswer, DeskContractCheck, DeskLookup, DeskNetwork, DeskPulse, DeskTx } from "./types"
 
 /** Enough to find the one the customer means, few enough to read. */
 const MAX_FAILED = 20
@@ -62,6 +62,10 @@ function toAnswer(r: Resolution, hash: string): DeskAnswer {
     if (reasonUnread(r)) {
       return { ...base, outcome: "failed", title: "It failed, but we couldn't read the reason", why: "The network was too slow to replay it for us. Try again in a minute.", technical: null }
     }
+    const said = hasWording(r) ? null : contractSaid(r)
+    if (said) {
+      return { ...base, outcome: "failed", title: "The contract refused it", why: `The contract's own message was: "${said}" We don't have an explanation for that one yet, so check with your developers before you reply.` }
+    }
     return hasWording(r)
       ? { ...base, outcome: "failed", title: r.summary, why: r.detail }
       : { ...base, outcome: "failed", title: "It failed, and we can't name the reason yet", why: "Either the contract gave an error we don't know, or it gave none. What we have is under Technical detail, for your developers." }
@@ -81,10 +85,9 @@ async function withQuietCheck(answer: DeskAnswer, r: Resolution): Promise<DeskAn
   return { ...answer, ...explainQuiet(check, methodOf(r), answer.url), outcome: "failed", quiet: true }
 }
 
-const names = (chains: readonly string[]) => {
-  const n = chains.map(c => deskChain(c)?.name ?? c)
-  return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} or ${n[n.length - 1]}`
-}
+const join = (n: readonly string[], last: string) => (n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} ${last} ${n[n.length - 1]}`)
+const list = (n: readonly string[]) => join([...new Set(n)], "and")
+const names = (chains: readonly string[]) => join(chains.map(c => deskChain(c)?.name ?? c), "or")
 
 export async function explainTransaction(hash: string, desk: Pick<Desk, "chains" | "contracts">): Promise<DeskAnswer> {
   const opts = { watchedContracts: desk.contracts.map(c => ({ address: c.address, chain: c.chain })) }
@@ -121,9 +124,26 @@ export async function explainTransaction(hash: string, desk: Pick<Desk, "chains"
   }
 }
 
+/** Aptos writes the same address with and without its leading zeros. */
+const same = (a: string, b: string) => a.toLowerCase().replace(/^0x0*/, "") === b.toLowerCase().replace(/^0x0*/, "")
+
 function labelled(desk: Pick<Desk, "contracts">, chain: string, to: string | null): string | null {
   if (!to) return null
-  return desk.contracts.find(c => c.chain === chain && c.address.toLowerCase() === to.toLowerCase())?.name ?? null
+  return desk.contracts.find(c => c.chain === chain && same(c.address, to))?.name ?? null
+}
+
+/**
+ * "Is this really theirs?" Being on the list is something we can say yes to.
+ * Not being on it is NOT a no: the list is only as complete as its source, so
+ * nothing here ever calls an address fake.
+ */
+export function checkContract(address: string, foundOn: string[], desk: Pick<Desk, "name" | "contracts">): DeskContractCheck {
+  const known = desk.contracts.filter(c => same(c.address, address)).map(c => ({ chain: c.chain, chainName: deskChain(c.chain)?.name ?? c.chain, name: c.name, url: walletUrl(c.chain, c.address) }))
+  const first = known[0]
+  return {
+    address, known, foundOn: foundOn.map(c => deskChain(c)?.name ?? c), haveList: desk.contracts.length > 0,
+    reply: first ? `Yes, that address is ${desk.name}'s ${first.name} on ${list(known.map(k => k.chainName))}.${first.url ? `\n\n${first.url}` : ""}` : null,
+  }
 }
 
 async function readNetwork(address: string, chain: string, desk: Pick<Desk, "contracts">): Promise<DeskNetwork> {
@@ -173,7 +193,23 @@ async function readWallet(address: string, desk: Desk): Promise<DeskLookup> {
   const onAptos = address.length > 42
   const chains = desk.chains.filter(c => (c === "aptos") === onAptos)
   if (chains.length === 0) return { kind: "invalid", message: `That wallet address isn't the kind used on ${names(desk.chains)}.` }
-  return { kind: "wallet", address, networks: await Promise.all(chains.map(c => readNetwork(address, c, desk))) }
+  if (desk.contracts.some(c => same(c.address, address))) return { kind: "contract", check: checkContract(address, [], desk) }
+
+  const [networks, kinds] = await Promise.all([
+    Promise.all(chains.map(c => readNetwork(address, c, desk))),
+    Promise.all(chains.map(async c => ({ c, kind: c === "aptos" ? "unavailable" : await addressKind(address, c) }))),
+  ])
+  // Anything that has sent a transaction is somebody's wallet, code or no code.
+  const foundOn = kinds.filter(k => k.kind === "contract").map(k => k.c)
+  if (foundOn.length && networks.every(n => n.checked === 0)) return { kind: "contract", check: checkContract(address, foundOn, desk) }
+  return { kind: "wallet", address, networks }
+}
+
+/** Is it the network, or just this customer? One line per network. */
+export async function pulse(desk: Pick<Desk, "chains">): Promise<DeskPulse[]> {
+  const age = async (c: string) => (c === "aptos" ? (await getAptosNetworkStatus().catch(() => null))?.secondsBehind ?? null : secondsSinceBlock(c))
+  // Free nodes drop the odd request, so one silence is asked about twice.
+  return Promise.all(desk.chains.map(async c => ({ name: deskChain(c)?.name ?? c, seconds: (await age(c)) ?? (await age(c)) })))
 }
 
 /** Whatever was pasted in, answered. Never throws for a chain that is down. */
@@ -182,6 +218,6 @@ export async function lookup(input: string, desk: Desk): Promise<DeskLookup> {
   if (q.kind === "invalid") return q
   if (q.kind === "wallet") return readWallet(q.value, desk)
   const answer = await explainTransaction(q.value, desk)
-  if (q.kind === "either" && answer.outcome === "not_found") return readWallet(q.value, desk)
+  if (q.kind === "either" && (answer.outcome === "not_found" || desk.contracts.some(c => same(c.address, q.value)))) return readWallet(q.value, desk)
   return { kind: "transaction", answer }
 }

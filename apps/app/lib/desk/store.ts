@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server"
 import { isCurrentUserAdmin } from "@/lib/admin-auth"
 import { log } from "@/lib/logger"
 import { DESK_CHAINS, isDeskChain } from "./chains"
+import { LOGO } from "./setup"
 import type { Desk, DeskContract } from "./types"
 
 /** Same shape as the database check. Anything else is not a desk link. */
@@ -20,6 +21,12 @@ export interface DeskRow {
   enabled: boolean
   stage: string
   naming_agreed_at: string | null
+  // Absent until the branding migration has been run, so never assumed.
+  logo?: string | null
+  accent?: string | null
+  background?: string | null
+  contracts_source?: string | null
+  contracts_checked_on?: string | null
 }
 
 export function toDesk(r: DeskRow): Desk {
@@ -28,6 +35,9 @@ export function toDesk(r: DeskRow): Desk {
     id: r.id, name: r.name, link: r.link, website: r.website, example: r.example, enabled: r.enabled,
     chains: (r.chains ?? []).filter(isDeskChain),
     contracts: contracts.filter((c): c is DeskContract => !!c.address && !!c.chain && !!c.name),
+    logo: r.logo && LOGO.test(r.logo) ? r.logo : null,
+    accent: r.accent ?? null, background: r.background ?? null,
+    contractsSource: r.contracts_source ?? null, contractsCheckedOn: r.contracts_checked_on ?? null,
   }
 }
 
@@ -41,6 +51,7 @@ const demoDesk = (): Desk => ({
   id: "demo", name: "Example Protocol", link: DEMO_LINK, website: null, enabled: true,
   chains: DESK_CHAINS.map(c => c.id), contracts: [],
   example: process.env.DESK_DEMO_EXAMPLE ?? null,
+  logo: null, accent: null, background: null, contractsSource: null, contractsCheckedOn: null,
 })
 
 // The generated Supabase types do not carry these tables until the migration is
@@ -76,7 +87,7 @@ export async function openDesk(link: string): Promise<{ desk: Desk; operator: bo
   return desk.enabled || operator ? { desk, operator } : null
 }
 
-export type DeskEvent = { kind: "wallet" | "transaction" | "reply_copied"; outcome: "explained" | "nothing_found" | "unanswered" | "copied" }
+export type DeskEvent = { kind: "wallet" | "transaction" | "contract" | "reply_copied"; outcome: "explained" | "nothing_found" | "unanswered" | "copied" }
 
 /** Count a use. Never fails the answer it accompanies. */
 export async function recordDeskEvent(desk: Desk, operator: boolean, e: DeskEvent): Promise<void> {

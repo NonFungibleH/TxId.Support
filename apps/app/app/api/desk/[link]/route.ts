@@ -1,5 +1,5 @@
 import { openDesk, recordDeskEvent } from "@/lib/desk/store"
-import { explainTransaction, lookup } from "@/lib/desk/lookup"
+import { explainTransaction, lookup, pulse } from "@/lib/desk/lookup"
 import { eventFor } from "@/lib/desk/outcome"
 import { clientIp, rateLimit } from "@/lib/rate-limit"
 import { DESK_LIMITS } from "@/lib/limits"
@@ -13,6 +13,7 @@ export const maxDuration = 60
  *   { "look": "<pasted text>" }                  a wallet's history, or one transaction
  *   { "explain": "0x…", "chain": "0xa86a" }      why one failed, from the history list
  *   { "copied": true }                           a reply was copied, counted only
+ *   { "pulse": true }                            are its networks making blocks, not counted
  *
  * The link is the credential, so an unknown one gets the same 404 as a disabled
  * one. No AI is called anywhere on this path: it costs chain reads and nothing
@@ -43,12 +44,14 @@ export async function POST(request: Request, { params }: { params: { link: strin
     ])
     if (!perDesk.allowed || !all.allowed) return json({ error: "That's a lot of lookups in a short time. Please wait a minute." }, 429)
 
-    const body = (await request.json().catch(() => null)) as { look?: unknown; explain?: unknown; chain?: unknown; copied?: unknown } | null
+    const body = (await request.json().catch(() => null)) as { look?: unknown; explain?: unknown; chain?: unknown; copied?: unknown; pulse?: unknown } | null
 
     if (body?.copied === true) {
       await recordDeskEvent(desk, operator, { kind: "reply_copied", outcome: "copied" })
       return json({ ok: true })
     }
+
+    if (body?.pulse === true) return json({ pulse: await pulse(desk) })
 
     if (typeof body?.explain === "string") {
       if (!HASH_RE.test(body.explain) || typeof body.chain !== "string" || !desk.chains.includes(body.chain)) return json({ error: "That transaction can't be looked up here." }, 400)

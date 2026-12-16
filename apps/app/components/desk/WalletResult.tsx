@@ -4,7 +4,9 @@ import { useEffect, useState } from "react"
 import { ExternalLink, Loader2, XCircle } from "lucide-react"
 import type { DeskAnswer, DeskNetwork, DeskTx } from "@/lib/desk/types"
 import { AnswerBody, when } from "./AnswerCard"
-import { ask } from "./DeskApp"
+import { ask } from "./ask"
+import { OurContract } from "./OurContract"
+import { MONO, RING, list } from "./words"
 
 /** The newest few are explained straight away. The rest wait to be asked. */
 const AUTO = 3
@@ -40,19 +42,19 @@ function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto:
   return (
     <li className="rounded-2xl border border-border bg-card p-5">
       <div className="flex items-start gap-3">
-        <XCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-red-500 dark:text-red-400" />
+        <XCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--desk-bad)]" />
         <div className="min-w-0 flex-1">
-          <p className="font-medium">{tx.action}{tx.contractName && <span className="font-normal text-muted-foreground"> on {tx.contractName}</span>}</p>
+          <p className="font-medium">{tx.action}{tx.contractName && <OurContract name={tx.contractName} />}</p>
           <p className="text-sm text-muted-foreground">{when(tx.at)}{network && <> &middot; {network}</>}{tx.quiet && <> &middot; shows as successful</>}</p>
         </div>
         <TxLink tx={tx} />
       </div>
       <div className="mt-4">
         {busy && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden className="size-3.5 animate-spin" /> Finding out why</p>}
-        {error && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-sm text-[var(--desk-bad)]">{error}</p>}
         {answer && <AnswerBody link={link} answer={answer} />}
         {!busy && !answer && (
-          <button type="button" onClick={() => void explain()} className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+          <button type="button" onClick={() => void explain()} className={`rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted ${RING}`}>
             {error ? "Try again" : "Why did this fail?"}
           </button>
         )}
@@ -61,7 +63,6 @@ function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto:
   )
 }
 
-const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
 
 export function WalletResult({ link, name, address, networks }: { link: string; name: string; address: string; networks: DeskNetwork[] }) {
@@ -85,7 +86,7 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
 
   return (
     <div>
-      <p className="break-all font-mono text-sm text-muted-foreground">{address}</p>
+      <p className={`break-all ${MONO} text-sm text-muted-foreground`}>{address}</p>
       <h2 className="mt-1 text-balance text-xl font-semibold">
         {read.length === 0 ? "We couldn't read this wallet"
           : checked === 0 ? `This wallet hasn't sent anything on ${list(read.map(n => n.name))}`
@@ -105,7 +106,7 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
 
       {hasOurs && (
         <label className="mt-4 inline-flex cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" checked={onlyOurs} onChange={e => setOnlyOurs(e.target.checked)} className="size-4 accent-indigo-600" />
+          <input type="checkbox" checked={onlyOurs} onChange={e => setOnlyOurs(e.target.checked)} className="size-4 accent-[var(--desk-accent)]" />
           Only show {name} transactions
         </label>
       )}
@@ -125,7 +126,7 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
               <li key={t.hash} className="flex items-center gap-3 px-5 py-2.5 text-sm">
                 <div className="min-w-0 flex-1">
                   <span className="font-medium">{t.action}</span>
-                  {t.contractName && <span className="text-muted-foreground"> on {t.contractName}</span>}
+                  {t.contractName && <OurContract name={t.contractName} />}
                   <span className="block text-muted-foreground sm:ml-3 sm:inline">{when(t.at)}{networkName(t) && <> &middot; {networkName(t)}</>}</span>
                 </div>
                 <TxLink tx={t} />

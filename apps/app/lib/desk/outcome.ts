@@ -8,6 +8,7 @@ export function eventFor(r: DeskLookup): DeskEvent | null {
     const o = r.answer.outcome
     return { kind: "transaction", outcome: o === "unknown" ? "unanswered" : o === "not_found" ? "nothing_found" : "explained" }
   }
+  if (r.kind === "contract") return { kind: "contract", outcome: r.check.known.length > 0 ? "explained" : "nothing_found" }
   if (r.networks.some(n => n.failed > 0)) return { kind: "wallet", outcome: "explained" }
   // Any silent network leaves the question open, even if others came back clean.
   return { kind: "wallet", outcome: r.networks.every(n => n.status === "read") ? "nothing_found" : "unanswered" }

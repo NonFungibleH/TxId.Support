@@ -3,14 +3,15 @@
 import { useState } from "react"
 import { AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, HelpCircle, XCircle } from "lucide-react"
 import type { DeskAnswer } from "@/lib/desk/types"
-import { ask } from "./DeskApp"
+import { ask } from "./ask"
+import { BUTTON, MONO } from "./words"
 
 const LOOK = {
-  failed: { icon: XCircle, tone: "text-red-500 dark:text-red-400", label: "Failed" },
-  succeeded: { icon: CheckCircle2, tone: "text-emerald-600 dark:text-emerald-400", label: "Went through" },
-  pending: { icon: Clock, tone: "text-amber-600 dark:text-amber-400", label: "Waiting" },
+  failed: { icon: XCircle, tone: "text-[var(--desk-bad)]", label: "Failed" },
+  succeeded: { icon: CheckCircle2, tone: "text-[var(--desk-good)]", label: "Went through" },
+  pending: { icon: Clock, tone: "text-[var(--desk-warn)]", label: "Waiting" },
   not_found: { icon: HelpCircle, tone: "text-muted-foreground", label: "Not found" },
-  unknown: { icon: AlertTriangle, tone: "text-amber-600 dark:text-amber-400", label: "Not checked" },
+  unknown: { icon: AlertTriangle, tone: "text-[var(--desk-warn)]", label: "Not checked" },
 } as const
 
 export function when(iso: string | null): string {
@@ -18,9 +19,9 @@ export function when(iso: string | null): string {
   return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
 }
 
-/** The reason and the reply: the body of every answer on the page. */
-export function AnswerBody({ link, answer }: { link: string; answer: DeskAnswer }) {
-  const [reply, setReply] = useState(answer.reply ?? "")
+/** Words ready to send, which the support person can change first. */
+export function ReplyBox({ id, link, text }: { id: string; link: string; text: string }) {
+  const [reply, setReply] = useState(text)
   const [copied, setCopied] = useState<"idle" | "done" | "blocked">("idle")
 
   async function copy() {
@@ -36,40 +37,40 @@ export function AnswerBody({ link, answer }: { link: string; answer: DeskAnswer 
   }
 
   return (
+    <div className="rounded-xl border border-[var(--desk-tint-border)] bg-[var(--desk-tint)] p-4">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <label htmlFor={`reply-${id}`} className="text-sm font-medium">Reply to your customer</label>
+        <button type="button" onClick={() => void copy()} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${BUTTON}`}>
+          {copied === "done" ? <><Check aria-hidden className="size-3.5" /> Copied</> : <><Copy aria-hidden className="size-3.5" /> Copy</>}
+        </button>
+      </div>
+      <textarea
+        id={`reply-${id}`}
+        value={reply}
+        onChange={e => setReply(e.target.value)}
+        rows={Math.min(10, Math.max(4, Math.ceil(reply.length / 68) + 1))}
+        className="max-h-[70vh] w-full resize-y rounded-lg border-0 bg-transparent [field-sizing:content] p-0 text-sm leading-relaxed outline-none focus:ring-0"
+      />
+      {copied === "blocked" && <p role="alert" className="mt-1 text-sm text-[var(--desk-bad)]">Your browser blocked copying. Select the text and copy it yourself.</p>}
+    </div>
+  )
+}
+
+/** The reason and the reply: the body of every answer on the page. */
+export function AnswerBody({ link, answer }: { link: string; answer: DeskAnswer }) {
+  return (
     <div>
       <p className="text-balance font-semibold">{answer.title}</p>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{answer.why}</p>
-
-      {answer.reply !== null && (
-        <div className="mt-4 rounded-xl border border-indigo-500/25 bg-indigo-500/[0.06] p-4">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <label htmlFor={`reply-${answer.hash}`} className="text-sm font-medium">Reply to your customer</label>
-            <button
-              type="button"
-              onClick={() => void copy()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white outline-none transition-colors hover:bg-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/50"
-            >
-              {copied === "done" ? <><Check aria-hidden className="size-3.5" /> Copied</> : <><Copy aria-hidden className="size-3.5" /> Copy</>}
-            </button>
-          </div>
-          <textarea
-            id={`reply-${answer.hash}`}
-            value={reply}
-            onChange={e => setReply(e.target.value)}
-            rows={Math.min(10, Math.max(5, Math.ceil(reply.length / 68) + 1))}
-            className="w-full resize-y rounded-lg border-0 bg-transparent p-0 text-sm leading-relaxed outline-none focus:ring-0"
-          />
-          {copied === "blocked" && <p role="alert" className="mt-1 text-sm text-red-500 dark:text-red-400">Your browser blocked copying. Select the text and copy it yourself.</p>}
-        </div>
-      )}
+      {answer.reply !== null && <div className="mt-4"><ReplyBox id={answer.hash} link={link} text={answer.reply} /></div>}
 
       {answer.code && answer.outcome === "failed" && (
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Technical detail</summary>
           <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 text-muted-foreground">
-            <dt>Code</dt><dd className="font-mono text-foreground">{answer.code}</dd>
-            {answer.technical && <><dt>Returned</dt><dd className="break-words font-mono text-foreground">{answer.technical}</dd></>}
-            <dt>Transaction</dt><dd className="break-all font-mono text-foreground">{answer.hash}</dd>
+            <dt>Code</dt><dd className={`${MONO} text-foreground`}>{answer.code}</dd>
+            {answer.technical && <><dt>Returned</dt><dd className={`break-words ${MONO} text-foreground`}>{answer.technical}</dd></>}
+            <dt>Transaction</dt><dd className={`break-all ${MONO} text-foreground`}>{answer.hash}</dd>
           </dl>
         </details>
       )}

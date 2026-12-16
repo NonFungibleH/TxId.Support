@@ -43,6 +43,17 @@ describe("asking a node with full history", () => {
     expect((await getTransactionByHash(H, "0x1", {}, { thorough: true }))?.decodedRevert?.reason).toContain("exceeds balance")
   })
 
+  it.each(["0x1", "0x89", "0x38", "0xa4b1"])("has a second full-history node where the network's own keeps none (%s)", async chain => {
+    const first = nodesFor(chain, true)[0]
+    const own = nodesFor(chain)[0]
+    vi.stubGlobal("fetch", async (url: string | URL, init?: { body?: string }) => {
+      const method = init?.body ? (JSON.parse(init.body) as { method: string }).method : ""
+      const r = String(url) === first || (String(url) === own && method === "eth_call") ? "down" : mined(method, "0x0")
+      return r === "down" ? new Response("", { status: 429 }) : new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, ...r }))
+    })
+    expect((await getTransactionByHash(H, chain, {}, { thorough: true }))?.decodedRevert?.reason).toContain("exceeds balance")
+  })
+
   it("falls back to the default node when the full one is down", async () => {
     nodes((full, m) => (full ? "down" : mined(m, "0x0")))
     expect((await getTransactionByHash(H, "0x1", {}, { thorough: true }))?.status).toBe("failed")
