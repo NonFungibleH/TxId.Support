@@ -115,7 +115,7 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
           {failed.map((t, i) => <FailedTx key={t.hash} link={link} tx={t} auto={i < AUTO} network={networkName(t)} />)}
         </ul>
       )}
-      {onlyOurs && failed.length === 0 && <p className="mt-5 text-sm text-muted-foreground">None of the failed ones were on {name}&rsquo;s own contracts.</p>}
+      {onlyOurs && failed.length === 0 && <p className="mt-5 text-sm text-muted-foreground">None of the failed ones used a {name} contract on our list.</p>}
 
       {worked.length > 0 && (
         <details className="mt-6 rounded-2xl border border-border" open={failedCount === 0}>
