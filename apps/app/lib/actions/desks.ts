@@ -23,8 +23,6 @@ export interface DeskSummary {
   website: string | null
   example: string | null
   logo: string | null
-  accent: string | null
-  background: string | null
   contractsSource: string | null
   enabled: boolean
   stage: DeskStage

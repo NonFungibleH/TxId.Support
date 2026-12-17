@@ -23,8 +23,6 @@ export interface DeskRow {
   naming_agreed_at: string | null
   // Absent until the branding migration has been run, so never assumed.
   logo?: string | null
-  accent?: string | null
-  background?: string | null
   contracts_source?: string | null
   contracts_checked_on?: string | null
 }
@@ -36,7 +34,6 @@ export function toDesk(r: DeskRow): Desk {
     chains: (r.chains ?? []).filter(isDeskChain),
     contracts: contracts.filter((c): c is DeskContract => !!c.address && !!c.chain && !!c.name),
     logo: r.logo && LOGO.test(r.logo) ? r.logo : null,
-    accent: r.accent ?? null, background: r.background ?? null,
     contractsSource: r.contracts_source ?? null, contractsCheckedOn: r.contracts_checked_on ?? null,
   }
 }
@@ -51,7 +48,7 @@ const demoDesk = (): Desk => ({
   id: "demo", name: "Example Protocol", link: DEMO_LINK, website: null, enabled: true,
   chains: DESK_CHAINS.map(c => c.id), contracts: [],
   example: process.env.DESK_DEMO_EXAMPLE ?? null,
-  logo: null, accent: null, background: null, contractsSource: null, contractsCheckedOn: null,
+  logo: null, contractsSource: null, contractsCheckedOn: null,
 })
 
 // The generated Supabase types do not carry these tables until the migration is

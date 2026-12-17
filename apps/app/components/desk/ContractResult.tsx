@@ -14,7 +14,7 @@ export function ContractResult({ link, name, check }: { link: string; name: stri
       <div className="flex items-start gap-3">
         {yes ? <BadgeCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--desk-good)]" /> : <FileQuestion aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--desk-warn)]" />}
         <div className="min-w-0 flex-1">
-          <h2 className="text-balance text-lg font-semibold">
+          <h2 className="desk-display text-balance text-xl font-semibold">
             {yes ? `Yes, this is ${name}'s ${what}` : check.haveList ? `This contract isn't on the ${name} list we hold` : "This is a contract, not a customer's wallet"}
           </h2>
           <p className={`mt-1 break-all ${MONO} text-sm text-muted-foreground`}>{check.address}</p>

@@ -1,8 +1,7 @@
 "use client"
 
-import { useRef, useState, type CSSProperties } from "react"
+import { useRef, useState } from "react"
 import { ArrowRight, EyeOff, Loader2, Lock, Search, ShieldCheck } from "lucide-react"
-import type { DeskTheme } from "@/lib/desk/brand"
 import type { DeskLookup } from "@/lib/desk/types"
 import { ask } from "./ask"
 import { AnswerCard } from "./AnswerCard"
@@ -16,7 +15,6 @@ interface Props {
   link: string
   name: string
   logo: string | null
-  theme: DeskTheme
   networks: string[]
   contracts: ListedContract[]
   contractsSource: string | null
@@ -25,7 +23,7 @@ interface Props {
   note: string | null
 }
 
-export function DeskApp({ link, name, logo, theme, networks, contracts, contractsSource, contractsCheckedOn, example, note }: Props) {
+export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note }: Props) {
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -49,29 +47,33 @@ export function DeskApp({ link, name, logo, theme, networks, contracts, contract
   const placeholder = contracts.length ? "Wallet, transaction link or contract" : "Wallet address or transaction link"
 
   return (
-    <div style={{ ...theme.vars, colorScheme: theme.dark ? "dark" : "light" } as CSSProperties} className="flex min-h-screen flex-col bg-background text-foreground">
-      {/* The edges a phone shows when it overscrolls. The value is a checked hex colour. */}
-      <style>{`html,body{background:${theme.background}}`}</style>
-
-      <p className="border-b border-[var(--desk-tint-border)] bg-[var(--desk-tint)] px-5 py-2 text-center text-sm">
-        <Lock aria-hidden className="mr-1.5 inline size-3.5 -translate-y-px" /><strong className="font-semibold">Private page for the {name} team.</strong> It isn&rsquo;t listed anywhere. Only people with this link can open it.
-      </p>
-
-      <header className="border-b border-border">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-5 py-3.5">
-          {/* A data address from our own database, so there is nothing for next/image to fetch. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {logo && <img src={logo} alt="" width={36} height={36} className="size-9 rounded-lg object-contain" />}
-          <p className="min-w-0 truncate font-semibold">{name}<span className="ml-2 font-normal text-muted-foreground">Support desk</span></p>
+    <div className="desk-ground flex min-h-screen flex-col bg-background text-foreground">
+      <header>
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+          <a href="https://txid.support" target="_blank" rel="noreferrer noopener" className={`flex items-center gap-2 rounded ${RING}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/txid-icon-128.png" alt="" width={32} height={32} className="size-8" />
+            <span className="desk-display text-lg font-semibold">TxID</span>
+          </a>
+          <span aria-hidden className="h-6 w-px bg-border" />
+          <p className="flex min-w-0 items-center gap-2.5">
+            {/* A data address from our own database, so there is nothing for next/image to fetch. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {logo && <img src={logo} alt="" width={28} height={28} className="size-7 shrink-0 rounded-md object-contain" />}
+            <span className="min-w-0 truncate font-medium">{name} <span className="font-normal text-muted-foreground">support desk</span></span>
+          </p>
         </div>
+        <p className="border-y border-[var(--desk-brand-line)] bg-[var(--desk-brand-tint)] px-5 py-2 text-center text-sm">
+          <Lock aria-hidden className="mr-1.5 inline size-3.5 -translate-y-px" /><strong className="font-semibold">Private page for the {name} team.</strong> It isn&rsquo;t listed anywhere. Only people with this link can open it.
+        </p>
       </header>
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 pb-16 pt-10 sm:pt-14">
-        {note && <p className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">{note}</p>}
+        {note && <p className="mb-6 rounded-lg border border-[var(--desk-warn-line)] bg-[var(--desk-warn-tint)] px-3 py-2 text-sm">{note}</p>}
 
-        <h1 className="text-balance text-3xl font-bold tracking-tight sm:text-4xl">Why did their transaction fail?</h1>
-        <p className="mt-3 max-w-xl text-muted-foreground">
-          Paste a customer&rsquo;s wallet address or the link to their transaction. You&rsquo;ll get the reason and a reply to send them.
+        <h1 className="desk-display text-balance text-3xl font-bold sm:text-[2.75rem] sm:leading-[1.1]">What happened to <span className="text-[#818cf8]">their transaction?</span></h1>
+        <p className="mt-4 max-w-xl text-lg text-muted-foreground">
+          Paste a customer&rsquo;s wallet address or the link to their transaction. You&rsquo;ll see what it did, why it failed if it did, and get a reply to send them.
         </p>
 
         <form onSubmit={e => { e.preventDefault(); void look(text) }} className="mt-7">
@@ -89,7 +91,7 @@ export function DeskApp({ link, name, logo, theme, networks, contracts, contract
                 autoCapitalize="off"
                 spellCheck={false}
                 autoFocus
-                className="h-12 w-full rounded-xl border border-input bg-card pl-10 pr-4 text-base outline-none placeholder:text-muted-foreground focus:border-[var(--desk-link)] focus:ring-1 focus:ring-[var(--desk-link)]"
+                className={`h-12 w-full rounded-xl border border-input bg-card pl-10 pr-4 text-base outline-none placeholder:text-muted-foreground focus:border-[var(--desk-link)] focus:ring-1 focus:ring-[var(--desk-link)] ${text ? "desk-mono" : ""}`}
               />
             </div>
             <button type="submit" disabled={busy} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-semibold disabled:opacity-60 ${BUTTON}`}>
@@ -113,7 +115,7 @@ export function DeskApp({ link, name, logo, theme, networks, contracts, contract
 
         <section aria-live="polite" className={busy || result ? "mt-10" : undefined}>
           {busy && <p className="text-sm text-muted-foreground">Reading the blockchain. This usually takes a few seconds.</p>}
-          {result?.kind === "transaction" && <AnswerCard key={run} link={link} name={name} answer={result.answer} />}
+          {result?.kind === "transaction" && <AnswerCard key={run} link={link} name={name} networks={networks} answer={result.answer} />}
           {result?.kind === "wallet" && <WalletResult key={run} link={link} name={name} address={result.address} networks={result.networks} />}
           {result?.kind === "contract" && <ContractResult key={run} link={link} name={name} check={result.check} />}
         </section>
@@ -137,9 +139,15 @@ export function DeskApp({ link, name, logo, theme, networks, contracts, contract
               <dd className="mt-1.5">This page never asks you to connect a wallet or sign anything. Never ask a customer for their recovery phrase or private key.</dd>
             </div>
           </dl>
-          <p className="mt-8">
-            Made for {name} by <a href="https://txid.support" target="_blank" rel="noreferrer noopener" className="font-medium text-foreground underline-offset-4 hover:underline">TxID</a>. This isn&rsquo;t an official {name} website. Something missing or wrong? <a href="mailto:team@txid.support" className="font-medium text-foreground underline-offset-4 hover:underline">team@txid.support</a>
-          </p>
+          <div className="mt-10 flex flex-col gap-4 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <a href="https://txid.support" target="_blank" rel="noreferrer noopener" className={`flex shrink-0 items-center gap-2 rounded text-foreground ${RING}`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/txid-icon-128.png" alt="" width={24} height={24} className="size-6" />
+              <span><span className="desk-display font-semibold">TxID</span> <span className="text-muted-foreground">The support layer for on-chain finance</span></span>
+            </a>
+            <a href="mailto:team@txid.support" className="font-medium text-foreground underline-offset-4 hover:underline">team@txid.support</a>
+          </div>
+          <p className="mt-3">Made for {name} by TxID. This isn&rsquo;t an official {name} website. If something is missing or wrong, email us.</p>
         </div>
       </footer>
     </div>

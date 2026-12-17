@@ -1,0 +1,45 @@
+/* TxID's own look, as on txid.support: near-black navy, one indigo, a faint
+   grid. Colours outside the brand only ever mean something: green worked, red
+   failed, amber is not settled yet. desk-look.test.ts checks every pair can be read. */
+.desk {
+  --background: 233 29% 6%;
+  --foreground: 240 100% 97%;
+  --card: 234 34% 9.5%;
+  --card-foreground: 240 100% 97%;
+  --muted: 233 29% 14%;
+  --muted-foreground: 231 17% 70%;
+  --border: 233 25% 18%;
+  --input: 233 23% 27%;
+  --desk-page: #0b0c14;
+  --desk-accent: #6366f1;
+  --desk-accent-hover: #4f46e5;
+  --desk-on-accent: #ffffff;
+  --desk-link: #a5a8ff;
+  --desk-raised: #161829;
+  --desk-brand-tint: #15163a;
+  --desk-brand-line: #35388a;
+  --desk-good: #4ade9f;
+  --desk-good-tint: #0c241d;
+  --desk-good-line: #1e5c48;
+  --desk-bad: #fb8b8b;
+  --desk-bad-tint: #2a1419;
+  --desk-bad-line: #64303a;
+  --desk-warn: #fbc24d;
+  --desk-warn-tint: #2a200d;
+  --desk-warn-line: #64501f;
+  color-scheme: dark;
+}
+/* The edges a phone shows when it overscrolls. */
+html:has(.desk), body:has(.desk) { background: #0b0c14; }
+
+.desk-ground {
+  background-image:
+    radial-gradient(60rem 30rem at 50% -8rem, rgba(99, 102, 241, 0.2), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: auto, 64px 64px, 64px 64px;
+  background-repeat: no-repeat, repeat, repeat;
+}
+.desk-display { font-family: var(--font-desk-display), ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; }
+/* Fixed width, so 0 and O or l and I can't be confused. */
+.desk-mono { font-family: var(--font-desk-mono), ui-monospace, Menlo, monospace; letter-spacing: -0.02em; }

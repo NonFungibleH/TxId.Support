@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { deleteDesk, replaceDeskLink, saveDesk, setDeskEnabled, setDeskStage, setNamingAgreed, type DeskStage, type DeskSummary } from "@/lib/actions/desks"
 import type { DeskInput } from "@/lib/desk/setup"
-import { DeskBrandFields } from "./DeskBrandFields"
+import { DeskLogoField } from "./DeskLogoField"
 
 type Chain = { id: string; name: string }
 
 const STAGE: Record<DeskStage, string> = { ready: "Not contacted", contacted: "Contacted", using: "Agreed to use it", declined: "Not interested" }
-const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "", accent: "", background: "" }
+const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "" }
 const FIELD = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
 
 const urlOf = (link: string) => `${window.location.origin}/desk/${link}`
@@ -114,7 +114,7 @@ export function DesksManager({ desks, statsMissing, chains }: { desks: DeskSumma
                   <div className="mt-4 space-y-4">
                     <DeskForm
                       chains={chains} id={d.id} onDone={() => setEditing(null)}
-                      initial={{ name: d.name, chains: d.chains, website: d.website ?? "", example: d.example ?? "", contracts: d.contracts.map(c => `${chainName(c.chain)}, ${c.address}, ${c.name}`).join("\n"), contractsSource: d.contractsSource ?? "", logo: d.logo ?? "", accent: d.accent ?? "", background: d.background ?? "" }}
+                      initial={{ name: d.name, chains: d.chains, website: d.website ?? "", example: d.example ?? "", contracts: d.contracts.map(c => `${chainName(c.chain)}, ${c.address}, ${c.name}`).join("\n"), contractsSource: d.contractsSource ?? "", logo: d.logo ?? "" }}
                     />
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-4 text-sm">
                       <label className="flex items-center gap-2">
@@ -181,7 +181,7 @@ function DeskForm({ chains, initial, id, onDone }: { chains: Chain[]; initial: D
       <label className="block space-y-1.5 text-sm font-medium">Where the contracts came from (optional)
         <input value={v.contractsSource} onChange={e => set({ contractsSource: e.target.value })} placeholder="docs.example.com/contracts" className={FIELD} />
       </label>
-      <DeskBrandFields name={v.name} value={v} field={FIELD} onChange={set} />
+      <DeskLogoField logo={v.logo} onChange={logo => set({ logo })} />
       {error && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" size="lg" disabled={saving}>{saving ? "Saving" : id ? "Save changes" : "Create page"}</Button>

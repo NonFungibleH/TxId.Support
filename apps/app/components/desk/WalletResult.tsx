@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ExternalLink, Loader2, XCircle } from "lucide-react"
+import { CheckCircle2, ExternalLink, Loader2, XCircle } from "lucide-react"
 import type { DeskAnswer, DeskNetwork, DeskTx } from "@/lib/desk/types"
 import { splitByDay, tooBusy } from "@/lib/desk/recent"
 import { AnswerBody, when } from "./AnswerCard"
@@ -21,11 +21,10 @@ function TxLink({ tx }: { tx: DeskTx }) {
   )
 }
 
-function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto: boolean; network: string | null }) {
+function useExplain(link: string, tx: DeskTx) {
   const [answer, setAnswer] = useState<DeskAnswer | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
   async function explain() {
     setBusy(true); setError(null)
     const r = await ask<{ answer: DeskAnswer }>(link, { explain: tx.hash, chain: tx.chain })
@@ -33,6 +32,13 @@ function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto:
     if (r.ok) setAnswer(r.data.answer)
     else setError(r.error)
   }
+  return { answer, error, busy, explain }
+}
+
+const ASK = `rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted ${RING}`
+
+function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto: boolean; network: string | null }) {
+  const { answer, error, busy, explain } = useExplain(link, tx)
 
   useEffect(() => {
     if (auto) void explain()
@@ -41,8 +47,8 @@ function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto:
   }, [])
 
   return (
-    <li className="rounded-2xl border border-border bg-card p-5">
-      <div className="flex items-start gap-3">
+    <li className="overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="flex items-start gap-3 border-b border-[var(--desk-bad-line)] bg-[var(--desk-bad-tint)] px-5 py-3.5">
         <XCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--desk-bad)]" />
         <div className="min-w-0 flex-1">
           <p className="font-medium">{tx.action}{tx.contractName && <OurContract name={tx.contractName} />}</p>
@@ -50,16 +56,33 @@ function FailedTx({ link, tx, auto, network }: { link: string; tx: DeskTx; auto:
         </div>
         <TxLink tx={tx} />
       </div>
-      <div className="mt-4">
+      <div className="p-5">
         {busy && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden className="size-3.5 animate-spin" /> Finding out why</p>}
-        {error && <p role="alert" className="text-sm text-[var(--desk-bad)]">{error}</p>}
+        {error && <p role="alert" className="mb-3 text-sm text-[var(--desk-bad)]">{error}</p>}
         {answer && <AnswerBody link={link} answer={answer} />}
-        {!busy && !answer && (
-          <button type="button" onClick={() => void explain()} className={`rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted ${RING}`}>
-            {error ? "Try again" : "Why did this fail?"}
-          </button>
-        )}
+        {!busy && !answer && <button type="button" onClick={() => void explain()} className={ASK}>{error ? "Try again" : "Why did this fail?"}</button>}
       </div>
+    </li>
+  )
+}
+
+/** One that worked. "I can't see my tokens" is asked about these, so they open too. */
+function WorkedTx({ link, tx, network }: { link: string; tx: DeskTx; network: string | null }) {
+  const { answer, error, busy, explain } = useExplain(link, tx)
+  return (
+    <li className="px-5 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <CheckCircle2 aria-hidden className="size-4 shrink-0 text-[var(--desk-good)]" />
+        <div className="min-w-0 flex-1">
+          <span className="font-medium">{tx.action}</span>
+          {tx.contractName && <OurContract name={tx.contractName} />}
+          <span className="block text-muted-foreground sm:ml-3 sm:inline">{when(tx.at)}{network && <> &middot; {network}</>}</span>
+        </div>
+        {!answer && <button type="button" disabled={busy} onClick={() => void explain()} className={ASK}>{busy ? "Reading" : error ? "Try again" : "What happened?"}</button>}
+        <TxLink tx={tx} />
+      </div>
+      {error && <p role="alert" className="mt-2 text-[var(--desk-bad)]">{error}</p>}
+      {answer && <div className="pb-2 pt-4 text-base"><AnswerBody link={link} answer={answer} /></div>}
     </li>
   )
 }
@@ -91,7 +114,7 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
   return (
     <div>
       <p className={`break-all ${MONO} text-sm text-muted-foreground`}>{address}</p>
-      <h2 className="mt-1 text-balance text-xl font-semibold">
+      <h2 className="desk-display mt-1 text-balance text-xl font-semibold sm:text-2xl">
         {read.length === 0 ? "We couldn’t read this wallet"
           : checked === 0 ? `${days ? `Nothing sent in the last ${days} days` : older ? "Nothing sent recently" : "This wallet hasn’t sent anything"} on ${list(read.map(n => n.name))}`
           : failedToday.length > 0 ? `${busy.length ? "At least " : ""}${failedToday.length} failed transaction${failedToday.length === 1 ? "" : "s"} in the last 24 hours`
@@ -107,19 +130,19 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
       )}
       {read.length > 0 && checked === 0 && <p className="mt-1 text-sm text-muted-foreground">Ask the customer which wallet and network they used, or for the link to the transaction.</p>}
       {silent.length > 0 && (
-        <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">
+        <p role="status" className="mt-3 rounded-lg border border-[var(--desk-warn-line)] bg-[var(--desk-warn-tint)] px-3 py-2 text-sm">
           {list(silent)} didn&rsquo;t answer, so this doesn&rsquo;t include {silent.length === 1 ? "it" : "them"}. Try again in a minute.
         </p>
       )}
 
       {busy.length > 0 && (
-        <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">
+        <p role="status" className="mt-3 rounded-lg border border-[var(--desk-warn-line)] bg-[var(--desk-warn-tint)] px-3 py-2 text-sm">
           This wallet has sent a lot today on {list(busy)}, and we only list the newest. If the customer means another one, paste its link.
         </p>
       )}
 
       {behind.length > 0 && (
-        <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">
+        <p role="status" className="mt-3 rounded-lg border border-[var(--desk-warn-line)] bg-[var(--desk-warn-tint)] px-3 py-2 text-sm">
           Some recent transactions on {list(behind)} may be missing. Try again in a minute, or paste the transaction link.
         </p>
       )}
@@ -147,19 +170,10 @@ export function WalletResult({ link, name, address, networks }: { link: string; 
       {onlyOurs && today.length + earlier.length === 0 && <p className="mt-5 text-sm text-muted-foreground">None of the failed ones used a {name} contract on our list.</p>}
 
       {worked.length > 0 && (
-        <details className="mt-6 rounded-2xl border border-border" open={failedCount === 0}>
+        <details className="mt-6 overflow-hidden rounded-2xl border border-border bg-card" open={failedCount === 0}>
           <summary className="cursor-pointer px-5 py-3.5 text-sm font-medium">Most recent that went through</summary>
           <ul className="divide-y divide-border border-t border-border">
-            {worked.map(t => (
-              <li key={t.hash} className="flex items-center gap-3 px-5 py-2.5 text-sm">
-                <div className="min-w-0 flex-1">
-                  <span className="font-medium">{t.action}</span>
-                  {t.contractName && <OurContract name={t.contractName} />}
-                  <span className="block text-muted-foreground sm:ml-3 sm:inline">{when(t.at)}{networkName(t) && <> &middot; {networkName(t)}</>}</span>
-                </div>
-                <TxLink tx={t} />
-              </li>
-            ))}
+            {worked.map(t => <WorkedTx key={t.hash} link={link} tx={t} network={networkName(t)} />)}
           </ul>
         </details>
       )}

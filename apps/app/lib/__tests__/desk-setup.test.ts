@@ -4,7 +4,7 @@ import { eventFor } from "@/lib/desk/outcome"
 import type { DeskNetwork } from "@/lib/desk/types"
 
 const ADDR = "0x" + "a".repeat(40)
-const input = { name: "Example", chains: ["0xa86a"], website: "", example: "", contracts: "", contractsSource: "", logo: "", accent: "", background: "" }
+const input = { name: "Example", chains: ["0xa86a"], website: "", example: "", contracts: "", contractsSource: "", logo: "" }
 
 describe("makeLink", () => {
   // The database refuses any link that does not match this, so they must agree.
@@ -15,15 +15,11 @@ describe("makeLink", () => {
 
 describe("readDeskInput", () => {
   it("accepts the least it can", () => {
-    expect(readDeskInput(input)).toEqual({ ok: true, fields: { name: "Example", chains: ["0xa86a"], website: null, example: null, contracts: [], contracts_source: null, logo: null, accent: null, background: null } })
+    expect(readDeskInput(input)).toEqual({ ok: true, fields: { name: "Example", chains: ["0xa86a"], website: null, example: null, contracts: [], contracts_source: null, logo: null } })
   })
   it("tidies a website and takes the hash out of an example link", () => {
     const r = readDeskInput({ ...input, website: "example.com/", example: `https://snowtrace.io/tx/0x${"b".repeat(64)}` })
     expect(r.ok && [r.fields.website, r.fields.example]).toEqual(["https://example.com", "0x" + "b".repeat(64)])
-  })
-  it("takes colours with or without the #", () => {
-    const r = readDeskInput({ ...input, accent: "00B2EC", background: " #0E1B2A " })
-    expect(r.ok && [r.fields.accent, r.fields.background]).toEqual(["#00b2ec", "#0e1b2a"])
   })
   it("reads contract lines", () => {
     const r = readDeskInput({ ...input, contracts: `Avalanche, ${ADDR}, Main router\n\n` })
@@ -32,7 +28,7 @@ describe("readDeskInput", () => {
   it.each([
     [{ name: " " }, /name/], [{ chains: ["0xdead"] }, /network/], [{ website: "javascript:alert(1)" }, /website/], [{ example: "0x12" }, /example/],
     [{ contracts: `Narnia, ${ADDR}, x` }, /Narnia/], [{ contracts: "Avalanche, 0x12, x" }, /line 1.*address/], [{ contracts: `Avalanche, ${ADDR}` }, /short name/],
-    [{ accent: "red" }, /button colour/], [{ background: "#12345;" }, /page colour/], [{ contractsSource: "nowhere" }, /came from/],
+    [{ contractsSource: "nowhere" }, /came from/],
     // A picture that can carry script, one fetched from somewhere else, and one too big.
     [{ logo: "data:image/svg+xml;base64,PHN2Zz4=" }, /logo/], [{ logo: "https://example.com/logo.png" }, /logo/], [{ logo: "data:image/png;base64," + "A".repeat(90_001) }, /logo/],
   ])("explains what is wrong with %j", (patch, want) => {

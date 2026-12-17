@@ -27,7 +27,7 @@ export function ContractList({ name, contracts, source, checkedOn, many }: { nam
 
   return (
     <section aria-labelledby="contracts" className="mt-14">
-      <h2 id="contracts" className="text-lg font-semibold">{name} contracts</h2>
+      <h2 id="contracts" className="desk-display text-xl font-semibold">{name} contracts</h2>
       <p className="mt-1 text-sm text-muted-foreground">Customer asking if an address is real? Paste it in the box above, or check it here.</p>
       <ul className="mt-4 divide-y divide-border rounded-2xl border border-border bg-card">
         {shown.map(c => (

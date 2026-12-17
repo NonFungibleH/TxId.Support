@@ -1,5 +1,4 @@
 import { randomBytes } from "crypto"
-import { HEX } from "./brand"
 import { DESK_CHAINS, isDeskChain } from "./chains"
 import type { DeskContract } from "./types"
 
@@ -25,8 +24,6 @@ export interface DeskInput {
   contracts: string
   contractsSource: string
   logo: string
-  accent: string
-  background: string
 }
 
 export interface DeskFields {
@@ -37,8 +34,6 @@ export interface DeskFields {
   contracts: DeskContract[]
   contracts_source: string | null
   logo: string | null
-  accent: string | null
-  background: string | null
 }
 
 function webAddress(raw: string): string | null {
@@ -63,12 +58,6 @@ export function readDeskInput(i: DeskInput): { ok: true; fields: DeskFields } | 
   const source = i.contractsSource.trim() ? webAddress(i.contractsSource.trim()) : null
   if (i.contractsSource.trim() && !source) return no("The link for where the contracts came from doesn't look right.")
 
-  const colours: (string | null)[] = []
-  for (const [what, raw] of [["button", i.accent], ["page", i.background]] as const) {
-    const c = raw.trim().toLowerCase().replace(/^(?!#)/, "#")
-    if (raw.trim() && !HEX.test(c)) return no(`The ${what} colour needs to look like #1a2b3c.`)
-    colours.push(raw.trim() ? c : null)
-  }
   const logo = i.logo || null
   if (logo && (logo.length > LOGO_MAX || !LOGO.test(logo))) return no("That logo can't be used. Try a smaller PNG.")
 
@@ -90,5 +79,5 @@ export function readDeskInput(i: DeskInput): { ok: true; fields: DeskFields } | 
     contracts.push({ chain: chain.id, address, name: label })
   }
   if (contracts.length > 150) return no("That's more than 150 contracts. Keep the ones customers use.")
-  return { ok: true, fields: { name, chains, website, example, contracts, contracts_source: source, logo, accent: colours[0]!, background: colours[1]! } }
+  return { ok: true, fields: { name, chains, website, example, contracts, contracts_source: source, logo } }
 }

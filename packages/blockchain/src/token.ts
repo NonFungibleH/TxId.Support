@@ -28,7 +28,7 @@ function decodeUint(raw: string | null): bigint | null {
   try { return BigInt(raw) } catch { return null }
 }
 
-function decodeString(raw: string | null): string | undefined {
+export function decodeString(raw: string | null): string | undefined {
   if (!raw || raw.length <= 2) return undefined
   const hex = raw.replace(/^0x/, "")
   try {
