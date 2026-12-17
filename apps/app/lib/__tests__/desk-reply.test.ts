@@ -46,6 +46,8 @@ describe("error names read off real failures, 2026-12-16", () => {
   ])("%s", (text, want) => expect(code(text)).toBe(want))
 
   it.each([
+    ["ReturnAmountIsNotEnough(uint256,uint256)", "TXID-5001"], ["InsufficientOutput(uint256,uint256)", "TXID-5001"], ["INSUFFICIENT_OUT", "TXID-5001"],
+    ["WM:RS:INSUFFICIENT_SHARES", "TXID-2005"],
     ["INSUFFICIENT_A_AMOUNT()", "TXID-5001"], ["INSUFFICIENT_B_AMOUNT()", "TXID-5001"], ["LBRouter__IdSlippageCaught(uint256,uint256,uint256)", "TXID-5001"],
     ["Slippage()", "TXID-5001"], ["SPL()", "TXID-5001"], ["SPL", "TXID-5001"], ["SAFE_TRANSFER_FAILED()", "TXID-4002"], ["NOT_AUTHORIZED(address)", "TXID-4003"],
     ["CErc20Delegator:fallback: cannot send value to fallback", "TXID-5011"],

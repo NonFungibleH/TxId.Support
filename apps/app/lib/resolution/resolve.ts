@@ -39,10 +39,10 @@ function codeFromErrorText(text: string | undefined): string | null {
   // A loan that would be left under-backed. Ahead of the balance and liquidity
   // checks, whose words some of these names also contain.
   if (has(text, "HealthFactorLowerThanLiquidationThreshold", "CollateralCannotCoverNewBorrow", "NotCollateralized", "E_AccountLiquidity", "insufficient collateral", "InsufficientCollateral")) return "TXID-5012"
-  if (has(text, "exceeds balance", "EXCEEDS_BALANCE", "ExceedsBalance", "INSUFFICIENT_FUNDS", "INSUFFICIENT_PFS_FUNDS", "insufficient balance", "InsufficientBalance")) return "TXID-2005"
-  if (has(text, "INSUFFICIENT_OUTPUT_AMOUNT", "insufficient output", "InsufficientOutputAmount", "Too little received", "TooLittleReceived", "InsufficientAmountOut", "InsufficientTokenOut", "MinimalOutputBalanceViolation", "EXCESSIVE_INPUT_AMOUNT", "Too much requested", "TooMuchRequested", "MaxAmountInExceeded", "slippage", "UniswapV2: K", "price impact", "INSUFFICIENT_A_AMOUNT", "INSUFFICIENT_B_AMOUNT")) return "TXID-5001"
-  // Uniswap v3: the price is already past the limit the swap was given.
-  if (/^SPL(\(\))?$/.test(text.trim())) return "TXID-5001"
+  if (has(text, "exceeds balance", "EXCEEDS_BALANCE", "ExceedsBalance", "INSUFFICIENT_FUNDS", "INSUFFICIENT_PFS_FUNDS", "insufficient balance", "InsufficientBalance", "INSUFFICIENT_SHARES")) return "TXID-2005"
+  if (has(text, "INSUFFICIENT_OUTPUT_AMOUNT", "insufficient output", "InsufficientOutputAmount", "Too little received", "TooLittleReceived", "InsufficientAmountOut", "InsufficientTokenOut", "MinimalOutputBalanceViolation", "EXCESSIVE_INPUT_AMOUNT", "Too much requested", "TooMuchRequested", "MaxAmountInExceeded", "slippage", "UniswapV2: K", "price impact", "INSUFFICIENT_A_AMOUNT", "INSUFFICIENT_B_AMOUNT", "ReturnAmountIsNotEnough", "InsufficientOutput(")) return "TXID-5001"
+  // Whole messages only. SPL is Uniswap v3's: the price is already past the limit the swap was given.
+  if (/^(SPL(\(\))?|INSUFFICIENT_OUT)$/.test(text.trim())) return "TXID-5001"
   if (has(text, "INSUFFICIENT_INPUT_AMOUNT", "below minimum", "TOO_SMALL", "MIN_SIZE")) return "TXID-5002"
   if (has(text, "INSUFFICIENT_LIQUIDITY", "insufficient liquidity", "not enough liquidity", "InsufficientCash")) return "TXID-5003"
   if (has(text, "EXPIRED", "deadline", "Transaction too old")) return "TXID-5004"

@@ -48,7 +48,7 @@ export function DeskForm({ chains, initial, id, onDone }: { chains: { id: string
         <input value={v.example} onChange={e => set({ example: e.target.value })} placeholder="A failed one on their app works best" className={FIELD} />
       </label>
       <label className="block space-y-1.5 text-sm font-medium">Their contracts (optional)
-        <textarea value={v.contracts} onChange={e => set({ contracts: e.target.value })} rows={3} placeholder="Avalanche, 0x…, Main router" className={`${FIELD} font-mono`} />
+        <textarea value={v.contracts} onChange={e => set({ contracts: e.target.value })} rows={6} placeholder="Avalanche, 0x…, Main router" className={`${FIELD} font-mono`} />
         <span className="block font-normal text-muted-foreground">One per line: network, address, name. The page tells support &ldquo;yes, this is theirs&rdquo; for anything here, so only add addresses from the protocol&rsquo;s own docs.</span>
       </label>
       <label className="block space-y-1.5 text-sm font-medium">Where the contracts came from (optional)
