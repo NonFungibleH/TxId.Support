@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DESK_DAILY } from "@/lib/limits"
 import type { DeskLookup } from "@/lib/desk/types"
 
 /** The day's lookups: what uses one up, what doesn't, and what happens at zero. */
@@ -67,4 +70,10 @@ describe("a page's lookups for the day", () => {
 // switched off, or whose link was replaced, went on opening.
 it("reads the page's own settings afresh every time", async () => {
   expect((await import("@/app/desk/[link]/page")).fetchCache).toBe("force-no-store")
+})
+
+it("gives a page 10 a day, and the database agrees", () => {
+  expect(DESK_DAILY).toBe(10)
+  const sql = readFileSync(join(__dirname, "../../../../supabase/migrations/20261218000001_support_desk_usage.sql"), "utf8")
+  expect(sql).toContain(`daily_limit integer not null default ${DESK_DAILY} `)
 })

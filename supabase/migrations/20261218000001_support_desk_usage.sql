@@ -15,7 +15,7 @@ alter table public.support_desk_events
 
 -- How many lookups a page gets between one midnight UTC and the next.
 alter table public.support_desks
-  add column if not exists daily_limit integer not null default 25 check (daily_limit between 1 and 1000);
+  add column if not exists daily_limit integer not null default 10 check (daily_limit between 1 and 1000);
 
 -- 'opened' is a page loaded in somebody's browser, so a link preview in a chat
 -- app doesn't count. 'detail' is one transaction opened from a wallet's list:
