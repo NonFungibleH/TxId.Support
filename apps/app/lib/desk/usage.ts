@@ -91,16 +91,24 @@ export type UsedFilter = "all" | "used" | "week" | "limited" | "opened" | "unope
 export type Sort = "name" | "used" | "recent" | "newest"
 export interface Filters { text: string; chain: string | null; used: UsedFilter; stage: string | null; sort: Sort }
 
-interface Listed { id: string; name: string; chains: string[]; stage: string; lookupsAll: number; lookups7d: number; openedAll: number; limitedAll: number; lastUsedAt: string | null; createdAt: string }
+interface Listed { id: string; name: string; chains: string[]; stage: string; contracts: readonly unknown[]; lookupsAll: number; lookups7d: number; openedAll: number; limitedAll: number; lastUsedAt: string | null; createdAt: string }
 
 /** `openedAll` is only counted from when the database was updated, so any use at all also means opened. */
 export const wasOpened = (d: Pick<Listed, "openedAll" | "lookupsAll">) => d.openedAll > 0 || d.lookupsAll > 0
+
+/** Not a stage of its own: it goes as soon as the page has a contract list. */
+export const NOT_READY = "not_ready"
+/**
+ * Where a team is. A page with no contract list can't say whether an address is
+ * theirs, so nobody should be sent it yet. Once they have been, that is what shows.
+ */
+export const statusOf = (d: Pick<Listed, "stage" | "contracts">) => (d.stage === "ready" && d.contracts.length === 0 ? NOT_READY : d.stage)
 
 export function pick<T extends Listed>(desks: T[], f: Filters, chainName: (id: string) => string): T[] {
   const q = f.text.trim().toLowerCase()
   const keep = desks.filter(d =>
     (!q || d.name.toLowerCase().includes(q) || d.chains.some(c => chainName(c).toLowerCase().includes(q))) &&
-    (!f.chain || d.chains.includes(f.chain)) && (!f.stage || d.stage === f.stage) &&
+    (!f.chain || d.chains.includes(f.chain)) && (!f.stage || statusOf(d) === f.stage) &&
     (f.used === "all" || (f.used === "used" ? d.lookupsAll > 0 : f.used === "week" ? d.lookups7d > 0 : f.used === "limited" ? d.limitedAll > 0 : f.used === "opened" ? wasOpened(d) && d.lookupsAll === 0 : !wasOpened(d))))
   const by: Record<Sort, (a: T, b: T) => number> = {
     name: () => 0, used: (a, b) => b.lookupsAll - a.lookupsAll || b.openedAll - a.openedAll,

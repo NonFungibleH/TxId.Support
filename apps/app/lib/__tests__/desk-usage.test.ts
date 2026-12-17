@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dayBefore, onNetwork, pick, summarise, wasOpened, type Filters, type UsageRow } from "@/lib/desk/usage"
+import { dayBefore, NOT_READY, onNetwork, pick, statusOf, summarise, wasOpened, type Filters, type UsageRow } from "@/lib/desk/usage"
 
 const T = "2026-12-17"
 const row = (o: Partial<UsageRow> = {}): UsageRow => ({ desk: "a", day: T, kind: "transaction", outcome: "explained", result: "failed", chain: "0x1", code: "TXID-5001", slow: false, n: 1, ...o })
@@ -40,7 +40,7 @@ describe("onNetwork", () => {
 })
 
 describe("pick", () => {
-  const d = (name: string, o = {}) => ({ id: name, name, chains: ["0x1"], stage: "ready", lookupsAll: 0, lookups7d: 0, openedAll: 0, limitedAll: 0, lastUsedAt: null as string | null, createdAt: "2026-12-01", ...o })
+  const d = (name: string, o = {}) => ({ id: name, name, chains: ["0x1"], stage: "ready", contracts: [{}] as unknown[], lookupsAll: 0, lookups7d: 0, openedAll: 0, limitedAll: 0, lastUsedAt: null as string | null, createdAt: "2026-12-01", ...o })
   const all = [d("beta", { lookupsAll: 5, lookups7d: 1, openedAll: 2, lastUsedAt: "2026-12-16" }), d("Alpha", { chains: ["aptos"], openedAll: 1 }), d("gamma", { stage: "contacted" }), d("delta", { lookupsAll: 9, limitedAll: 2, lastUsedAt: "2026-12-02" })]
   const f = (o: Partial<Filters>) => pick(all, { text: "", chain: null, used: "all", stage: null, sort: "name", ...o }, c => names.chains[c as "0x1"] ?? c).map(x => x.name)
   it("finds only the ones in use", () => {
@@ -63,4 +63,23 @@ describe("pick", () => {
   })
   // Uses from before opens were counted have no open beside them.
   it("treats any use as having been opened", () => expect(wasOpened({ openedAll: 0, lookupsAll: 1 })).toBe(true))
+})
+
+describe("who can't be contacted yet", () => {
+  const page = (stage: string, n: number) => ({ stage, contracts: Array.from({ length: n }) })
+  it("is a page with no contract list, until it gets one", () => {
+    expect(statusOf(page("ready", 0))).toBe(NOT_READY)
+    expect(statusOf(page("ready", 1))).toBe("ready")
+  })
+  it("never hides what has really happened with a team", () => {
+    for (const stage of ["contacted", "using", "declined"]) expect(statusOf(page(stage, 0))).toBe(stage)
+  })
+  it("can be listed on its own, and isn't mixed in with the ones to contact", () => {
+    const d = (name: string, stage: string, n: number) => ({ id: name, name, chains: ["0x1"], ...page(stage, n), lookupsAll: 0, lookups7d: 0, openedAll: 0, limitedAll: 0, lastUsedAt: null, createdAt: "2026-12-01" })
+    const all = [d("bare", "ready", 0), d("full", "ready", 3), d("sent", "contacted", 0)]
+    const by = (stage: string | null) => pick(all, { text: "", chain: null, used: "all", stage, sort: "name" }, c => c).map(x => x.name)
+    expect(by(NOT_READY)).toEqual(["bare"])
+    expect(by("ready")).toEqual(["full"])
+    expect(by(null)).toEqual(["bare", "full", "sent"])
+  })
 })

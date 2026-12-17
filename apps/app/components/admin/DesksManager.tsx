@@ -8,13 +8,14 @@ import { Switch } from "@/components/ui/switch"
 import { deleteDesk, replaceDeskLink, setDeskEnabled, setDeskStage, setNamingAgreed, type DeskStage, type DeskSummary } from "@/lib/actions/desks"
 import type { DeskInput } from "@/lib/desk/setup"
 import { DESK_MONTHLY } from "@/lib/limits"
-import { onNetwork, pick, summarise, wasOpened, type Filters, type Names, type Sort, type UsageRow, type UsedFilter } from "@/lib/desk/usage"
+import { NOT_READY, onNetwork, pick, statusOf, summarise, wasOpened, type Filters, type Names, type Sort, type UsageRow, type UsedFilter } from "@/lib/desk/usage"
 import { DeskForm, FIELD } from "./DeskForm"
 import { DeskUsage } from "./DeskUsage"
 
 type Chain = { id: string; name: string }
 
 const STAGE: Record<DeskStage, string> = { ready: "Not contacted", contacted: "Contacted", using: "Agreed to use it", declined: "Not interested" }
+const HOLD = "Can\u2019t contact yet"
 const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "", monthlyLimit: String(DESK_MONTHLY) }
 const USED: Record<UsedFilter, string> = { all: "Used or not", used: "Have used it", week: "Used in the last 7 days", limited: "Wanted more than their limit", opened: "Opened, not used", unopened: "Not opened yet" }
 const SORT: Record<Sort, string> = { name: "A to Z", used: "Most used", recent: "Used most recently", newest: "Newest" }
@@ -71,9 +72,10 @@ export function DesksManager({ desks, statsMissing, usage, needsUpdate, today, c
   const rows = onNetwork((usage ?? []).filter(r => ids.has(r.desk)), filters.chain, id => chainsOf.get(id) ?? [])
   const count = (f: (d: DeskSummary) => boolean) => shown.filter(f).length
   const onChain = chains.map(c => ({ ...c, n: desks.filter(d => d.chains.includes(c.id)).length })).filter(c => c.n > 0).sort((a, b) => a.name.localeCompare(b.name))
+  const held = count(d => statusOf(d) === NOT_READY)
   // How far each protocol has got, in order.
   const steps: [string, number, string][] = [
-    ["Pages", shown.length, "Ready to send"],
+    ["Pages", shown.length, held ? `${held} can\u2019t be contacted yet` : "Ready to send"],
     ["Contacted", count(d => d.stage !== "ready"), "Marked by you"],
     ["Opened", count(wasOpened), "By the team, not you"],
     ["Used", count(d => d.lookupsAll > 0), "Looked something up"],
@@ -94,6 +96,7 @@ export function DesksManager({ desks, statsMissing, usage, needsUpdate, today, c
         </select>
         <select aria-label="Status" value={filters.stage ?? ""} onChange={e => set({ stage: e.target.value || null })} className={SELECT}>
           <option value="">Any status</option>
+          <option value={NOT_READY}>{HOLD} ({desks.filter(d => statusOf(d) === NOT_READY).length})</option>
           {(Object.keys(STAGE) as DeskStage[]).map(x => <option key={x} value={x}>{STAGE[x]}</option>)}
         </select>
         {filtered && <Button variant="ghost" size="sm" onClick={() => setFilters(f => ({ ...START, sort: f.sort }))}>Clear</Button>}
@@ -148,6 +151,7 @@ export function DesksManager({ desks, statsMissing, usage, needsUpdate, today, c
                   <div className="min-w-[11rem] flex-1">
                     <p className="font-semibold">{d.name}</p>
                     <p className="text-sm text-muted-foreground">{d.chains.length > 3 ? `${d.chains.slice(0, 2).map(chainName).join(", ")} and ${d.chains.length - 2} more` : d.chains.map(chainName).join(", ")}</p>
+                    {d.contracts.length === 0 && <p className="mt-0.5 text-sm font-medium text-amber-700 dark:text-amber-400">No contract list yet</p>}
                   </div>
                   {!statsMissing && (
                     <p className="min-w-[12rem] text-sm text-muted-foreground">
@@ -158,8 +162,8 @@ export function DesksManager({ desks, statsMissing, usage, needsUpdate, today, c
                       ) : needsUpdate ? "Not used yet" : d.openedAll > 0 ? `Opened ${d.openedAll} time${d.openedAll === 1 ? "" : "s"}, not used yet` : "Not opened yet"}
                     </p>
                   )}
-                  <select aria-label={`Status for ${d.name}`} value={d.stage} disabled={pending} onChange={e => { const s = e.target.value as DeskStage; act(() => setDeskStage(d.id, s)) }} className="rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm">
-                    {(Object.keys(STAGE) as DeskStage[]).map(s => <option key={s} value={s}>{STAGE[s]}</option>)}
+                  <select aria-label={`Status for ${d.name}`} value={d.stage} disabled={pending} onChange={e => { const s = e.target.value as DeskStage; act(() => setDeskStage(d.id, s)) }} className={`rounded-lg border px-2.5 py-1.5 text-sm ${statusOf(d) === NOT_READY ? "border-amber-500/50 bg-amber-500/10 font-medium" : "border-input bg-background"}`}>
+                    {(Object.keys(STAGE) as DeskStage[]).map(s => <option key={s} value={s}>{s === "ready" && statusOf(d) === NOT_READY ? HOLD : STAGE[s]}</option>)}
                   </select>
                   <label className="flex items-center gap-2 text-sm"><Switch checked={d.enabled} disabled={pending} onCheckedChange={(v: boolean) => act(() => setDeskEnabled(d.id, v), v ? `${d.name}'s page is on` : `${d.name}'s page is off`)} /> {d.enabled ? "On" : "Off"}</label>
                   <div className="flex gap-1.5">
