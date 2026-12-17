@@ -197,7 +197,9 @@ describe("lookup of a contract address", () => {
 
 describe("actionLabel", () => {
   it.each([
-    ["repayBorrow", false, "Repay borrow"], ["claim_rewards", false, "Claim rewards"], ["addLiquidityNATIVE", false, "Add liquidity native"], ["swapExactNATIVEForTokens", false, "Swap exact native for tokens"],
+    ["repayBorrow", false, "Repay borrow"], ["claim_rewards", false, "Claim rewards"], ["addLiquidityNATIVE", false, "Add liquidity"], ["swapExactNATIVEForTokens", false, "Swap"], ["exactInputSingle", false, "Swap"], ["decreaseLiquidity", false, "Remove liquidity"],
+    // A lender's word, not an exchange's.
+    ["swapBorrowRateMode", false, "Swap borrow rate mode"], ["registerWithAVAXFee", false, "Register with avax fee"],
     [null, true, "Sent AVAX"], [null, false, "Contract call"],
   ])("%s reads as %s", (m, plain, want) => expect(actionLabel(m, plain as boolean, "0xa86a")).toBe(want))
   it("does not show a joke name found by its fingerprint", () => expect(actionLabel("get_block_hash_257335279069929", false, "0x1")).toBe("Contract call"))

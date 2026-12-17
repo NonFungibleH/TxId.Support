@@ -13,11 +13,12 @@ import { deskChain } from "./chains"
  * deploy one whose error reads "send your recovery phrase to...". Pasting that
  * into a reply would put it in the support team's own voice.
  */
-interface Wording { why: string; next: string; title?: string }
+interface Wording { why: string; next: string; title?: string; detail?: string }
 
 const WORDING: Record<string, Wording> = {
   "TXID-2003": {
     title: "It ran out of gas before it could finish",
+    detail: "The gas limit set in the customer's wallet was too low for what the contract had to do, so it stopped part-way and everything was undone.",
     why: "Your transaction ran out of gas before it could finish.",
     next: "Please try again and let your wallet choose the gas limit, or set it a little higher.",
   },
@@ -38,6 +39,8 @@ const WORDING: Record<string, Wording> = {
     next: "Please check you're connected with the wallet that holds the position.",
   },
   "TXID-5001": {
+    title: "The price moved further than their slippage setting allowed",
+    detail: "Going ahead would have meant a worse price than the customer had agreed to, so the contract stopped. Nothing was moved.",
     why: "Your transaction failed because the price moved further than your slippage setting allows.",
     next: "Please try again. If it keeps happening, raise the slippage a little.",
   },
@@ -59,6 +62,7 @@ const WORDING: Record<string, Wording> = {
   },
   "TXID-5009": {
     title: "Something changed just before it ran",
+    detail: "It would have worked a moment earlier. Another transaction in the same block got there first and changed a price, a balance or a position it relied on.",
     why: "Your transaction failed because something changed at the moment it was processed, most often the price.",
     next: "Please try again. If you're swapping and it keeps happening, raise the slippage a little.",
   },
@@ -146,6 +150,8 @@ export function contractSaid(r: Pick<Resolution, "raw">): string | null {
 
 /** A plainer heading than the integrator's, where theirs is stiff. */
 export const titleFor = (r: Pick<Resolution, "txid_code" | "summary">): string => WORDING[r.txid_code]?.title ?? r.summary
+
+export const detailFor = (r: Pick<Resolution, "txid_code" | "detail">): string => WORDING[r.txid_code]?.detail ?? r.detail
 
 /** Whether we have our own words for this failure, or only know that it failed. */
 export const hasWording = (r: Pick<Resolution, "txid_code">): boolean => !!WORDING[r.txid_code]

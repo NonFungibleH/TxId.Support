@@ -3,7 +3,7 @@ import { errmapFor, getAptosNetworkStatus, getAptosRecentTransactions } from "@t
 import { resolveByHash } from "@/lib/resolution/gather"
 import type { Resolution } from "@/lib/resolution/types"
 import { deskChain } from "./chains"
-import { contractSaid, customerReply, hasWording, methodOf, poolShort, pullFailed, reasonUnread, titleFor, walletWasShort } from "./reply"
+import { contractSaid, customerReply, detailFor, hasWording, methodOf, poolShort, pullFailed, reasonUnread, titleFor, walletWasShort } from "./reply"
 import { parseQuery } from "./query"
 import { pricesAt } from "./prices"
 import { explainInner, explainQuiet } from "./quiet"
@@ -26,8 +26,16 @@ export function walletUrl(chain: string, address: string): string | null {
   return chain === "aptos" ? `https://explorer.aptoslabs.com/account/${address}?network=mainnet` : getAddressUrl(chain, address)
 }
 
+/** The many names exchanges give to three things a customer does. */
+const COMMON: [RegExp, string][] = [
+  [/^(swap($|exact|tokens|eth|avax|native|single|multi|all|for)|exact_?(input|output)|unoswap|uniswapv3swap)/i, "Swap"],
+  [/^(add|increase)_?liquidity/i, "Add liquidity"], [/^(remove|decrease)_?liquidity/i, "Remove liquidity"],
+]
+
 /** "repayBorrow" to "Repay borrow", "claim_rewards" to "Claim rewards". */
 export function actionLabel(method: string | null, plainTransfer: boolean, chain: string): string {
+  const common = COMMON.find(([name]) => name.test(method ?? ""))
+  if (common) return common[1]
   // A run of digits means the name came from a public list by its fingerprint
   // and is somebody's joke, not what the function is called.
   if (method && !/\d{5}/.test(method)) {
@@ -72,7 +80,7 @@ function toAnswer(r: Resolution, hash: string): DeskAnswer {
       return { ...base, outcome: "failed", title: "The contract refused it", why: `The contract's own message was: "${said}" We don't have an explanation for that one yet, so check with your developers before you reply.` }
     }
     return hasWording(r)
-      ? { ...base, outcome: "failed", title: titleFor(r), why: r.detail }
+      ? { ...base, outcome: "failed", title: titleFor(r), why: detailFor(r) }
       : { ...base, outcome: "failed", title: "It failed, and we can't name the reason yet", why: "Either the contract gave an error we don't know, or it gave none. What we have is under Technical detail, for your developers." }
   }
   if (r.status === "not_submitted") return { ...base, outcome: "failed", title: r.summary, why: r.detail }
