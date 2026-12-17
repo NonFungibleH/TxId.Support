@@ -56,7 +56,7 @@ export const pastNodesFor = (chainId: string): string[] => nodesFor(chainId, tru
 export type NodeAnswer = { answered: true; result: unknown } | { answered: false }
 
 /** Too many questions at once, as opposed to being down. Worth asking again. */
-const BUSY = /rate ?limit|too many requests|limit exceeded/i
+export const BUSY = /rate ?limit|too many requests|limit exceeded/i
 const PAUSE_MS = 900
 
 async function askNode(url: string, method: string, params: unknown[]): Promise<NodeAnswer & { busy?: boolean }> {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { ALL_CODES, REGISTRY } from "@/lib/resolution/registry"
 import { resolve } from "@/lib/resolution/resolve"
 import { fromEvmDiagnosis } from "@/lib/resolution/adapt"
-import { customerReply } from "@/lib/desk/reply"
+import { customerReply, fixFor } from "@/lib/desk/reply"
 
 const H = "0x" + "e".repeat(64)
 const failed = (cause: string, explanation: string, gas?: { limit: number }) =>
@@ -110,5 +110,26 @@ describe("customerReply", () => {
       const r = { ...failed("revert_reason", "x"), ...REGISTRY[code]!, txid_code: code, status: "failed" as const }
       expect(customerReply(r, null) ?? "", code).not.toMatch(/—|compliant|funds are safe/i)
     }
+  })
+})
+
+describe("how to fix it", () => {
+  const all = ALL_CODES.map(code => ({ code, r: { ...failed("revert_reason", "x"), txid_code: code, raw: "" } as ReturnType<typeof failed> }))
+  it("is there for every failure, and agrees with what the customer is told", () => {
+    for (const { code, r } of all) {
+      const fix = fixFor(r)
+      expect(fix, code).toBeTruthy()
+      const reply = customerReply(r, null)!
+      // The two must never pull in different directions.
+      expect(/don't.{0,20}(retry|send it again)/i.test(fix!), code).toBe(/don't.{0,20}(retry|send it again)/i.test(reply))
+      expect(/slippage/i.test(fix!), code).toBe(/raise the slippage/i.test(reply))
+    }
+  })
+  it("speaks to the support person, not the customer", () => {
+    for (const { code, r } of all) expect(fixFor(r), code).not.toMatch(/\byour (wallet|transaction|loan|slippage|approval)\b/i)
+  })
+  it("is never offered for a reason nobody could read, or a transaction that worked", () => {
+    expect(fixFor({ ...failed("unknown_revert", "x"), evidence: [{ kind: "parameter", name: "revert_reason", value: "not_read" }] } as ReturnType<typeof failed>)).toBeNull()
+    expect(fixFor({ ...failed("revert_reason", "x"), status: "succeeded" } as ReturnType<typeof failed>)).toBeNull()
   })
 })

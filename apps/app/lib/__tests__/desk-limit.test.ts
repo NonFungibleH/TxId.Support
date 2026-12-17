@@ -34,13 +34,14 @@ function table(name: string) {
 }
 const lookup = vi.fn<() => Promise<DeskLookup>>()
 const explain = vi.fn()
+const tellAll = vi.fn()
 // React's cache only exists inside Next's own copy.
 vi.mock("react", async real => ({ ...(await real<typeof import("react")>()), cache: <T>(f: T) => f }))
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: () => ({ from: table }) }))
 vi.mock("@clerk/nextjs/server", () => ({ auth: () => ({ userId: admin ? "us" : null }) }))
 vi.mock("@/lib/admin-auth", () => ({ isCurrentUserAdmin: () => Promise.resolve(admin) }))
 vi.mock("@/lib/rate-limit", () => ({ clientIp: () => "ip", rateLimit: () => Promise.resolve({ allowed: true }) }))
-vi.mock("@/lib/desk/lookup", () => ({ lookup: () => lookup(), explainTransaction: () => explain(), pulse: vi.fn() }))
+vi.mock("@/lib/desk/lookup", () => ({ lookup: () => lookup(), explainTransaction: () => explain(), tellAll: (...a: unknown[]) => tellAll(...a), pulse: vi.fn() }))
 vi.mock("@/lib/logger", () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }))
 
 const { POST } = await import("@/app/api/desk/[link]/route")
@@ -55,6 +56,7 @@ beforeEach(() => {
   events = []; broken = false; admin = false
   vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] })
   lookup.mockReset(); lookup.mockResolvedValue(contract)
+  tellAll.mockReset(); tellAll.mockResolvedValue([{ outcome: "succeeded", chain: "0x1" }])
   explain.mockReset(); explain.mockResolvedValue({ outcome: "failed", chain: "0x1", code: "TXID-5001" })
 })
 
@@ -125,7 +127,9 @@ describe("the most a page can ever ask for", () => {
     const r = await post({ explain: `0x${"a".repeat(64)}`, chain: "0x1" })
     expect(r.status).toBe(429)
     expect(lookup).not.toHaveBeenCalled()
+    expect((await post({ tell: [{ hash: `0x${"a".repeat(64)}` }], chain: "0x1" })).status).toBe(429)
     expect(explain).not.toHaveBeenCalled()
+    expect(tellAll).not.toHaveBeenCalled()
   })
   it("holds when hundreds arrive at once", async () => {
     let free = () => {}
@@ -147,6 +151,47 @@ describe("the most a page can ever ask for", () => {
     admin = true; had(CEILING + 5, { outcome: "unanswered", by_operator: true })
     expect((await look("0xabc")).result).toBeDefined()
   })
+})
+
+describe("saying what a list of them did", () => {
+  const hash = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+  it("is one row, and not one of the month's lookups", async () => {
+    const r = await post({ tell: [{ hash: hash(1), method: "vote" }, { hash: hash(2) }], chain: "0x1" })
+    expect(await r.json()).toEqual({ answers: [{ outcome: "succeeded", chain: "0x1" }] })
+    expect(tellAll.mock.calls[0]!.slice(0, 2)).toEqual([[{ hash: hash(1), method: "vote" }, { hash: hash(2) }], "0x1"])
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: "detail", outcome: "explained", result: "worked", chain: "0x1", code: null })
+    expect((await look("0xabc")).left).toBe(24)
+  })
+  it.each([
+    ["more than ten", { tell: Array.from({ length: 11 }, (_, i) => ({ hash: hash(i) })), chain: "0x1" }], ["none", { tell: [], chain: "0x1" }],
+    ["something that isn't one", { tell: [{ hash: "0x1" }], chain: "0x1" }], ["another network", { tell: [{ hash: hash(1) }], chain: "0x38" }],
+  ])("refuses %s", async (_n, body) => {
+    expect((await post(body)).status).toBe(400)
+    expect(events).toHaveLength(0)
+  })
+  it("passes on that the page is willing to wait", async () => {
+    await post({ tell: [{ hash: hash(1) }], chain: "0x1", patient: true })
+    expect(tellAll.mock.calls[0]![3]).toBe(true)
+  })
+  it("drops a name that isn't a function's", async () => {
+    await post({ tell: [{ hash: hash(1), method: "vote <b>" }], chain: "0x1" })
+    expect(tellAll.mock.calls[0]![0]).toEqual([{ hash: hash(1) }])
+  })
+})
+
+// Seven trips to the database and the counter, one after another, were over a
+// second of every answer. Measured on the live site, 17 December 2026.
+it("has the answer ready without waiting for the usage row to be finished", async () => {
+  const late: Promise<unknown>[] = []
+  const key = Symbol.for("@vercel/request-context"), g = globalThis as unknown as Record<symbol, unknown>
+  g[key] = { get: () => ({ waitUntil: (p: Promise<unknown>) => void late.push(p) }) }
+  try {
+    expect((await look("0xabc")).left).toBe(24)
+    expect(late).toHaveLength(1)
+    await Promise.all(late)
+    expect(events).toMatchObject([{ kind: "contract", outcome: "nothing_found" }])
+  } finally { delete g[key] }
 })
 
 // Without it Next kept the first answer from the database, so a page that was

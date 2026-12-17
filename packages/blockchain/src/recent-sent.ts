@@ -27,6 +27,8 @@ import { describeCall, type SentTx } from "./sent-history"
  */
 export const RECENT_DAYS = 3
 const NEWEST = 10
+/** Blocks: the first guess at three days, and as far back as `known` is worth starting from. */
+const FIRST_LOOK = 20_000
 /** Most nodes take several questions at once. Some take a few, some one. */
 const BATCH_SIZES = [20, 8, 1]
 const TIMEOUT_MS = 8000
@@ -49,7 +51,11 @@ export interface RecentSent {
   since: string
 }
 
-export async function recentSent(address: string, chainId: string): Promise<RecentSent> {
+/**
+ * `known`: the block of the newest one already in hand. Only what came after it
+ * is looked for, which is seconds of blocks and not days of them.
+ */
+export async function recentSent(address: string, chainId: string, known?: number): Promise<RecentSent> {
   const nodes = nodesFor(chainId, true)
   const gone = () => new LookupUnavailableError(chainId)
   const started = Date.now()
@@ -80,7 +86,7 @@ export async function recentSent(address: string, chainId: string): Promise<Rece
     if (t) witness = t
   }
   if (!witness) throw gone()
-  const known = witness
+  const sure = witness
 
   const honest = new Map<string, boolean>()
   // Whatever worked last is asked first, so one refusal is not paid every round.
@@ -88,8 +94,8 @@ export async function recentSent(address: string, chainId: string): Promise<Rece
   const counts = (blocks: number[]): Promise<number[]> => insist(async () => {
     for (const way of ways) {
       if (!honest.has(way.url)) {
-        const said = await countsFrom(way.url, [[known.who, known.block]])
-        if (said) honest.set(way.url, said[0]! <= known.max)
+        const said = await countsFrom(way.url, [[sure.who, sure.block]])
+        if (said) honest.set(way.url, said[0]! <= sure.max)
       }
       if (!honest.get(way.url)) continue
       const parts = Array.from({ length: Math.ceil(blocks.length / way.size) }, (_, i) => blocks.slice(i * way.size, (i + 1) * way.size))
@@ -105,7 +111,12 @@ export async function recentSent(address: string, chainId: string): Promise<Rece
   // Block times drift, so the first guess at "three days ago" is checked and stretched.
   let start = top
   let startedAt = now
-  for (let back = Math.min(20_000, top), i = 0; i < 4 && start > 0; i++) {
+  const near = known !== undefined && known <= top && known > top - FIRST_LOOK
+  if (near) {
+    start = known
+    startedAt = Number((await need<Block>("eth_getBlockByNumber", [hex(start), false])).timestamp)
+  }
+  for (let back = Math.min(FIRST_LOOK, top), i = 0; !near && i < 4 && start > 0; i++) {
     start = Math.max(0, top - back)
     startedAt = Number((await need<Block>("eth_getBlockByNumber", [hex(start), false])).timestamp)
     const age = now - startedAt

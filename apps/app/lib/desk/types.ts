@@ -54,6 +54,8 @@ export interface DeskTx {
   at: string | null
   /** What they were doing, in words: "Repay borrow", "Sent AVAX". */
   action: string
+  /** The function's own name, handed back when asking what it did. */
+  method?: string
   /** The protocol's own name for the contract, when it is one of theirs. */
   contractName: string | null
   failed: boolean
@@ -108,6 +110,8 @@ export interface DeskStory {
   /** Left the wallet, and arrived in it. The network fee is in neither. */
   sent: DeskAmount[]
   received: DeskAmount[]
+  /** What that came to when it ran: "$4,788". Null when any part has no price we'd stand behind. */
+  worth: string | null
   facts: DeskFact[]
   /** Every token movement in the transaction, the customer's or not. */
   moves: { amount: DeskAmount; from: DeskFact; to: DeskFact }[]
@@ -128,6 +132,8 @@ export interface DeskAnswer {
   title: string
   /** Why, in a sentence or two. Our words, never text from the chain. */
   why: string
+  /** What gets them moving again, told to the support person. Null when it worked or we don't know. */
+  fix: string | null
   /** Ready to paste to the customer. Null when there is nothing safe to say. */
   reply: string | null
   code: string | null

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { readSentHistory } from "./sent-history"
+import { functionSelector } from "./keccak"
+import { describeCall, readSentHistory } from "./sent-history"
 
 /**
  * The reader behind "this wallet has no failed transactions". That sentence is
@@ -129,5 +130,47 @@ describe("readSentHistory", () => {
     expect((await readSentHistory(WALLET, chain)).kind).toBe("unavailable")
     expect(calls.length).toBeGreaterThan(0)
     expect(calls.filter(c => c.includes("moralis"))).toEqual([])
+  })
+})
+
+/**
+ * "Multicall" and "Execute" name the envelope. On one exchange 4 rows in 10 read
+ * like that or as "Contract call", measured on 14 real wallets on 17 Dec 2026.
+ */
+describe("what a bundle of calls was for", () => {
+  const w = (n: number) => n.toString(16).padStart(64, "0")
+  const bytes = (hex: string) => w(hex.length / 2) + hex.padEnd(Math.ceil(hex.length / 64) * 64, "0")
+  const INCREASE = "increaseLiquidity((uint256,uint256,uint256,uint256,uint256,uint256))", DECREASE = "decreaseLiquidity((uint256,uint128,uint256,uint256,uint256))"
+  const COLLECT = "collect((uint256,address,uint128,uint128))", SWAP = "exactInputSingle((address,address,int24,address,uint256,uint256,uint256,uint160))"
+  const MINT = "mint((address,address,int24,int24,int24,uint256,uint256,uint256,uint256,address,uint256))"
+  const many = (sigs: string[], head = "", at = 0x20) => {
+    const items = sigs.map(s => bytes(functionSelector(s).slice(2) + w(1)))
+    let pos = sigs.length * 32
+    const offsets = items.map(i => { const here = w(pos); pos += i.length / 2; return here })
+    return functionSelector(head ? "multicall(uint256,bytes[])" : "multicall(bytes[])") + head + w(at) + w(sigs.length) + offsets.join("") + items.join("")
+  }
+  const router = (commands: string) => functionSelector("execute(bytes,bytes[],uint256)") + w(0x60) + w(0xa0) + w(9) + bytes(commands) + w(0)
+  const called = (input: string) => describeCall(input).method
+
+  it.each([
+    ["taking money out of a position", [DECREASE, COLLECT, "unwrapWETH9(uint256,address)"], "decreaseLiquidity"],
+    ["adding to one", [INCREASE, "refundETH()"], "increaseLiquidity"], ["opening one", [MINT, "refundETH()"], "increaseLiquidity"],
+    ["only collecting what it earned", [COLLECT, COLLECT], "collectFees"], ["a swap", [SWAP, "unwrapWETH9(uint256,address)"], "swap"],
+    // Both at once is neither, and picking one would be wrong half the time.
+    ["moving from one to another", [DECREASE, COLLECT, MINT], "multicall"], ["something we don't know", ["nobodyKnows()"], "multicall"],
+  ])("is %s", (_n, sigs, want) => expect(called(many(sigs))).toBe(want))
+  it("reads the kind with a deadline in front", () => expect(called(many([SWAP], w(99), 0x40))).toBe("swap"))
+  it("knows a swap from a router that also does other things", () => {
+    expect(called(router("080c04"))).toBe("swap")
+    expect(called(router("0b04"))).toBe("execute")
+  })
+  it("never trips over a call that has been cut short or made up", () => {
+    const whole = many([DECREASE, COLLECT])
+    for (const bad of [whole.slice(0, 90), whole.slice(0, 200), whole.replace(w(0x20), "f".repeat(64)), whole.replace(w(2), "f".repeat(64))]) expect(called(bad)).toBe("multicall")
+  })
+  it("wins over the envelope's name from an explorer", async () => {
+    explorer(() => reply({ status: "1", message: "OK", result: [row({ functionName: "multicall(bytes[] data)", input: many([DECREASE, COLLECT]), nonce: "1" }), row({ hash: "0x" + "b".repeat(64), functionName: "mint(tuple params)", input: functionSelector(MINT) + w(1), nonce: "0" })] }), 1)
+    const r = await readSentHistory(WALLET, AVAX)
+    expect(r.kind === "ok" && r.txs.map(t => t.method).sort()).toEqual(["decreaseLiquidity", "increaseLiquidity"])
   })
 })

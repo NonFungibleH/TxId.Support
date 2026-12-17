@@ -57,7 +57,7 @@ describe("eventFor", () => {
     expect(wallet(net({ chain: "0x1" }), net({ chain: "0x89" }))?.chain).toBeNull()
   })
   it("keeps our own code for a failure and nothing the chain wrote", () => {
-    const answer = { hash: "0x1", outcome: "failed" as const, chain: "0x1", chainName: "Ethereum", action: "Claim at evil.com", title: "", why: "", reply: null, code: "TXID-5001", technical: "secret", url: null }
+    const answer = { hash: "0x1", outcome: "failed" as const, chain: "0x1", chainName: "Ethereum", action: "Claim at evil.com", title: "", why: "", fix: null, reply: null, code: "TXID-5001", technical: "secret", url: null }
     expect(eventFor({ kind: "transaction", answer })).toEqual({ kind: "transaction", outcome: "explained", result: "failed", chain: "0x1", code: "TXID-5001" })
     expect(eventFor({ kind: "transaction", answer: { ...answer, outcome: "succeeded", code: "TXID-0001" } })).toMatchObject({ result: "worked", code: null })
     expect(eventFor({ kind: "transaction", answer: { ...answer, otherNetwork: true } })?.result).toBe("other_network")

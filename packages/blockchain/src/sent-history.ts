@@ -1,3 +1,4 @@
+import { AVALANCHE, latestOnAvalanche } from "./avalanche-data"
 import { CHAIN_CONFIGS } from "./types"
 import { askNodes, nodesFor } from "./nodes"
 import { RECENT_DAYS, recentSent } from "./recent-sent"
@@ -108,9 +109,62 @@ const COMMON_CALLS = new Map([
 
 const selectorOf = (input: string | null | undefined): string | null => (input && /^0x[0-9a-fA-F]{8}/.test(input) ? input.slice(0, 10).toLowerCase() : null)
 
+/** Calls whose own name says little or misleads: opening a position is a "mint". */
+const PRECISE = new Map([
+  ["mint((address,address,uint24,int24,int24,uint256,uint256,uint256,uint256,address,uint256))", "increaseLiquidity"],
+  ["mint((address,address,int24,int24,int24,uint256,uint256,uint256,uint256,address,uint256))", "increaseLiquidity"],
+  ["increaseLiquidity((uint256,uint256,uint256,uint256,uint256,uint256))", "increaseLiquidity"],
+  ["addLiquidity((address,address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,int256[],uint256[],uint256[],address,address,uint256))", "addLiquidity"],
+  ["addLiquidityNATIVE((address,address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,int256[],uint256[],uint256[],address,address,uint256))", "addLiquidity"],
+  ["decreaseLiquidity((uint256,uint128,uint256,uint256,uint256))", "decreaseLiquidity"],
+  ["collect((uint256,address,uint128,uint128))", "collectFees"],
+  ["exactInputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160))", "swap"], ["exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))", "swap"],
+  ["exactInputSingle((address,address,int24,address,uint256,uint256,uint256,uint160))", "swap"], ["exactInput((bytes,address,uint256,uint256,uint256))", "swap"], ["exactInput((bytes,address,uint256,uint256))", "swap"],
+  ["exactOutputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160))", "swap"],
+].map(([signature, name]) => [functionSelector(signature!), name!]))
+
+const MULTICALLS = new Map([[functionSelector("multicall(bytes[])"), 0], [functionSelector("multicall(uint256,bytes[])"), 1]])
+const EXECUTES = new Set([functionSelector("execute(bytes,bytes[],uint256)"), functionSelector("execute(bytes,bytes[])")])
+/** The universal router's own numbers for a swap: v3 in and out, v2 in and out, v4. */
+const SWAP_STEPS = new Set([0x00, 0x01, 0x08, 0x09, 0x10])
+
+/**
+ * What a bundle of calls was for. "Multicall" only names the envelope. Null when
+ * it did two different things, or anything in it doesn't add up: the data is
+ * whatever the sender wrote.
+ */
+function inside(input: string): string | null {
+  const data = input.slice(10)
+  const number = (byte: number) => {
+    const hex = data.slice(byte * 2, byte * 2 + 64)
+    const n = hex.length === 64 ? Number(BigInt(`0x${hex}`)) : NaN
+    return n <= data.length ? n : NaN
+  }
+  const selector = selectorOf(input) ?? ""
+  if (EXECUTES.has(selector)) {
+    const at = number(0), steps = number(at)
+    for (let i = 0; i < steps; i++) if (SWAP_STEPS.has(parseInt(data.slice((at + 32 + i) * 2, (at + 33 + i) * 2), 16) & 0x3f)) return "swap"
+    return null
+  }
+  const place = MULTICALLS.get(selector)
+  if (place === undefined) return null
+  const list = number(place * 32), count = number(list), did = new Set<string>()
+  for (let i = 0; i < Math.min(count, 50); i++) {
+    const call = list + 32 + number(list + 32 + i * 32) + 32
+    const name = PRECISE.get(`0x${data.slice(call * 2, call * 2 + 8)}`)
+    if (name) did.add(name)
+  }
+  // Earnings are paid out along the way, so collecting only counts alone.
+  if (did.size > 1) did.delete("collectFees")
+  return did.size === 1 ? [...did][0]! : null
+}
+
+/** A better name than the function's own, when the data gives one. */
+export const preciseName = (input: string | null | undefined): string | null => (input ? PRECISE.get(selectorOf(input) ?? "") ?? inside(input) : null)
+
 /** What can be said about a call from its data alone. */
 export const describeCall = (input: string | null | undefined): Pick<SentTx, "method" | "selector" | "plainTransfer"> => ({
-  method: COMMON_CALLS.get(selectorOf(input) ?? "") ?? null, selector: selectorOf(input), plainTransfer: !input || input === "0x",
+  method: preciseName(input) ?? COMMON_CALLS.get(selectorOf(input) ?? "") ?? null, selector: selectorOf(input), plainTransfer: !input || input === "0x",
 })
 
 async function fromTxlist(url: string, address: string): Promise<Attempt> {
@@ -142,7 +196,7 @@ async function fromTxlist(url: string, address: string): Promise<Attempt> {
           to: t.to || null,
           failed: t.isError === "1" || t.txreceipt_status === "0",
           ...call,
-          method: methodName(t.functionName) ?? call.method,
+          method: preciseName(t.input) ?? methodName(t.functionName) ?? call.method,
         }
       }),
   }
@@ -164,6 +218,34 @@ async function fromExplorers(address: string, chainId: string): Promise<Attempt>
   return last
 }
 
+/** How much longer to wait for the explorer, which is only wanted for its names. */
+const FOR_NAMES_MS = 500
+
+/**
+ * On Avalanche, its own service has the newest and the explorer has the fuller
+ * record. Both are asked, and joined only where they overlap: two lists with a
+ * hole between them are not one list.
+ */
+async function newestFirst(address: string, chainId: string): Promise<Attempt> {
+  const listed = fromExplorers(address, chainId)
+  if (chainId !== AVALANCHE) return listed
+  const live = await latestOnAvalanche(address)
+  if (!live) return listed
+  const me = address.toLowerCase()
+  const txs: SentTx[] = live.txs.filter(t => t.from?.address?.toLowerCase() === me).map(t => ({
+    ...describeCall(t.method?.methodHash),
+    hash: t.txHash, nonce: Number(t.nonce), blockNumber: t.blockNumber, timestamp: isoFromSeconds(String(t.blockTimestamp)), to: t.to?.address ?? null, failed: t.txStatus === "0",
+    method: preciseName(t.method?.methodHash) ?? methodName(t.method?.methodName), plainTransfer: t.method?.callType === "NATIVE_TRANSFER",
+  }))
+  const older = await Promise.race([listed, new Promise<null>(done => setTimeout(() => done(null), FOR_NAMES_MS))])
+  const seen = new Set(txs.map(t => t.hash))
+  if (older?.kind !== "ok" || !older.txs.some(t => seen.has(t.hash))) return { kind: "ok", complete: live.complete, txs }
+  return {
+    kind: "ok", complete: live.complete || older.complete,
+    txs: [...new Map([...txs, ...older.txs].map(t => [t.hash, t])).values()].sort((a, b) => b.nonce - a.nonce),
+  }
+}
+
 /**
  * A wallet's sent transactions, or a plain statement that they were not read.
  *
@@ -176,13 +258,15 @@ async function fromExplorers(address: string, chainId: string): Promise<Attempt>
 export async function readSentHistory(address: string, chainId: string): Promise<SentHistoryRead> {
   const id = CHAIN_CONFIGS[chainId]?.id
   if (!id) return { kind: "unavailable", reason: "not a network we read" }
-  const [listed, count] = await Promise.all([fromExplorers(address, id), askNodes(nodesFor(id, true), "eth_getTransactionCount", [address, "latest"])])
+  const [listed, count] = await Promise.all([newestFirst(address, id), askNodes(nodesFor(id, true), "eth_getTransactionCount", [address, "latest"])])
   const total = count.answered && typeof count.result === "string" ? Number(count.result) : null
   const reach = (txs: SentTx[], complete: boolean) => { const at = complete ? null : txs.at(-1)?.timestamp; return at ? { since: at } : {} }
   if (listed.kind === "ok" && total !== null && (listed.txs[0]?.nonce ?? -1) + 1 >= total) return { ...listed, ...reach(listed.txs, listed.complete) }
 
   try {
-    const lately = await recentSent(address, id)
+    // A list that is only a little behind is picked up from where it stops.
+    const upTo = listed.kind === "ok" ? Number(listed.txs[0]?.blockNumber) : NaN
+    const lately = await recentSent(address, id, upTo > 0 ? upTo : undefined)
     if (listed.kind !== "ok") {
       const { since, ...rest } = lately
       return { kind: "ok", ...rest, days: RECENT_DAYS, ...(rest.complete ? {} : { since }) }
