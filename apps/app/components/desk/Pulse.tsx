@@ -11,7 +11,7 @@ const STUCK = 180
 /** Which networks this page reads, and whether they are up: "is it just them, or is the network down?" */
 export function Pulse({ link, names }: { link: string; names: string[] }) {
   const [pulse, setPulse] = useState<DeskPulse[] | null>(null)
-  useEffect(() => { void ask<{ pulse: DeskPulse[] }>(link, { pulse: true }).then(r => { if (r.ok) setPulse(r.data.pulse) }) }, [link])
+  useEffect(() => { void ask<{ pulse: DeskPulse[] }>(link, { pulse: true, opened: true }).then(r => { if (r.ok) setPulse(r.data.pulse) }) }, [link])
 
   const checks = `Checks ${names.length > 5 ? `${names.length} networks` : list(names)}`
   if (!pulse?.length) return <p>{checks}.</p>

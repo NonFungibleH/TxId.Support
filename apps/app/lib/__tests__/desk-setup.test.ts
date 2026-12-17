@@ -43,11 +43,22 @@ describe("eventFor", () => {
   it("does not count a mistyped paste", () => expect(eventFor({ kind: "invalid", message: "" })).toBeNull())
   it("counts a contract on their list as an answer, and one that isn't as nothing found", () => {
     const check = (known: { chain: string; chainName: string; name: string; url: null }[]) => eventFor({ kind: "contract", check: { address: ADDR, known, foundOn: [], haveList: true, reply: null } })
-    expect(check([{ chain: "0x1", chainName: "Ethereum", name: "Router", url: null }])).toEqual({ kind: "contract", outcome: "explained" })
-    expect(check([])).toEqual({ kind: "contract", outcome: "nothing_found" })
+    expect(check([{ chain: "0x1", chainName: "Ethereum", name: "Router", url: null }])).toMatchObject({ kind: "contract", outcome: "explained" })
+    expect(check([])).toMatchObject({ kind: "contract", outcome: "nothing_found" })
   })
   it("counts a failure found", () => expect(wallet(net({ failed: 1 }))?.outcome).toBe("explained"))
   it("does not count a silent network as a clean wallet", () => expect(wallet(net({}), net({ status: "unavailable" }))?.outcome).toBe("unanswered"))
   it("does not count a partly read network as a clean wallet", () => expect(wallet(net({ behind: true }))?.outcome).toBe("unanswered"))
   it("counts a clean wallet as nothing found", () => expect(wallet(net({}))?.outcome).toBe("nothing_found"))
+  it("says which network only when it can have been just one", () => {
+    expect(wallet(net({ chain: "0x1" }), net({ chain: "0x89", failed: 2 }))?.chain).toBe("0x89")
+    expect(wallet(net({ chain: "0x1", checked: 0 }), net({ chain: "0x89" }))?.chain).toBe("0x89")
+    expect(wallet(net({ chain: "0x1" }), net({ chain: "0x89" }))?.chain).toBeNull()
+  })
+  it("keeps our own code for a failure and nothing the chain wrote", () => {
+    const answer = { hash: "0x1", outcome: "failed" as const, chain: "0x1", chainName: "Ethereum", action: "Claim at evil.com", title: "", why: "", reply: null, code: "TXID-5001", technical: "secret", url: null }
+    expect(eventFor({ kind: "transaction", answer })).toEqual({ kind: "transaction", outcome: "explained", result: "failed", chain: "0x1", code: "TXID-5001" })
+    expect(eventFor({ kind: "transaction", answer: { ...answer, outcome: "succeeded", code: "TXID-0001" } })).toMatchObject({ result: "worked", code: null })
+    expect(eventFor({ kind: "transaction", answer: { ...answer, otherNetwork: true } })?.result).toBe("other_network")
+  })
 })

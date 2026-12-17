@@ -132,7 +132,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
             </div>
             <div>
               <dt className="flex items-center gap-2 font-medium text-foreground"><EyeOff aria-hidden className="size-4" /> What we keep</dt>
-              <dd className="mt-1.5">A count of lookups. We don&rsquo;t save the wallets, transactions or messages you paste in. Everything shown is public blockchain data.</dd>
+              <dd className="mt-1.5">How often the page is used, on which network, and what kind of answer it gave. We don&rsquo;t save the wallets, transactions or messages you paste in. Everything shown is public blockchain data.</dd>
             </div>
             <div>
               <dt className="flex items-center gap-2 font-medium text-foreground"><ShieldCheck aria-hidden className="size-4" /> Stay safe</dt>

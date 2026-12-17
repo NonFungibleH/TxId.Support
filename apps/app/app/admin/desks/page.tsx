@@ -3,9 +3,18 @@ import { notFound } from "next/navigation"
 import { isCurrentUserAdmin } from "@/lib/admin-auth"
 import { listDesks } from "@/lib/actions/desks"
 import { DESK_CHAINS } from "@/lib/desk/chains"
+import { REGISTRY } from "@/lib/resolution/registry"
+import { REASONS } from "@/lib/desk/usage"
 import { DesksManager } from "@/components/admin/DesksManager"
 
 export const dynamic = "force-dynamic"
+
+/** "SLIPPAGE_EXCEEDED" as "Slippage exceeded". */
+const plain = (cause: string) => cause[0]! + cause.slice(1).toLowerCase().replace(/_/g, " ")
+const NAMES = {
+  chains: Object.fromEntries(DESK_CHAINS.map(c => [c.id, c.name])),
+  reasons: { ...Object.fromEntries(Object.entries(REGISTRY).map(([code, e]) => [code, plain(e.cause)])), ...REASONS },
+}
 
 export default async function AdminDesksPage() {
   if (!(await isCurrentUserAdmin())) return notFound()
@@ -23,7 +32,7 @@ export default async function AdminDesksPage() {
         </p>
       </div>
       {r.ok ? (
-        <DesksManager desks={r.desks} statsMissing={r.statsMissing} chains={DESK_CHAINS.map(c => ({ id: c.id, name: c.name }))} />
+        <DesksManager desks={r.desks} statsMissing={r.statsMissing} usage={r.usage} needsUpdate={r.needsUpdate} today={r.today} names={NAMES} chains={DESK_CHAINS.map(c => ({ id: c.id, name: c.name }))} />
       ) : (
         <div role="alert" className="max-w-2xl rounded-xl border border-amber-500/40 bg-amber-500/10 p-5">
           <p className="font-semibold">{r.needsMigration ? "The database needs an update first" : "The support pages couldn't be loaded"}</p>

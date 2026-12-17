@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server"
 import { isCurrentUserAdmin } from "@/lib/admin-auth"
 import { log } from "@/lib/logger"
 import { DESK_CHAINS, isDeskChain } from "./chains"
+import type { DeskResult } from "./outcome"
 import { LOGO } from "./setup"
 import type { Desk, DeskContract } from "./types"
 
@@ -84,13 +85,27 @@ export async function openDesk(link: string): Promise<{ desk: Desk; operator: bo
   return desk.enabled || operator ? { desk, operator } : null
 }
 
-export type DeskEvent = { kind: "wallet" | "transaction" | "contract" | "reply_copied"; outcome: "explained" | "nothing_found" | "unanswered" | "copied" }
+export interface DeskEvent {
+  kind: "opened" | "wallet" | "transaction" | "contract" | "detail" | "reply_copied"
+  outcome: "explained" | "nothing_found" | "unanswered" | "copied" | "opened"
+  result: DeskResult | null
+  chain: string | null
+  /** One of our own codes. Never anything read from the chain. */
+  code: string | null
+}
+
+export const OPENED: DeskEvent = { kind: "opened", outcome: "opened", result: null, chain: null, code: null }
+export const COPIED: DeskEvent = { kind: "reply_copied", outcome: "copied", result: null, chain: null, code: null }
 
 /** Count a use. Never fails the answer it accompanies. */
-export async function recordDeskEvent(desk: Desk, operator: boolean, e: DeskEvent): Promise<void> {
+export async function recordDeskEvent(desk: Desk, operator: boolean, e: DeskEvent, tookMs?: number): Promise<void> {
   if (desk.id === "demo") return
   try {
-    const { error } = await deskDb().from("support_desk_events").insert({ desk_id: desk.id, by_operator: operator, ...e })
+    const events = deskDb().from("support_desk_events")
+    const base = { desk_id: desk.id, by_operator: operator, kind: e.kind, outcome: e.outcome }
+    let { error } = await events.insert({ ...base, result: e.result, chain: e.chain, code: e.code, took_ms: tookMs === undefined ? null : Math.round(tookMs) })
+    // Published before the database was updated: count it the old way rather than not at all.
+    if (error && ["PGRST204", "42703"].includes(error.code)) ({ error } = await deskDb().from("support_desk_events").insert(base))
     if (error) log.error("desk.record_failed", undefined, { code: error.code, reason: error.message })
   } catch (err) {
     log.error("desk.record_failed", err)
