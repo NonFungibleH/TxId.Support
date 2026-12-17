@@ -11,7 +11,7 @@ import type { DeskAmount, DeskFact, DeskStory } from "./types"
  */
 export type Kind =
   | "swap" | "add" | "remove" | "supply" | "withdraw" | "borrow" | "repay" | "claim"
-  | "bridge" | "send" | "approve" | "revoke" | "wrap" | "elsewhere" | "none" | "others" | "other"
+  | "bridge" | "send" | "approve" | "revoke" | "wrap" | "elsewhere" | "ask" | "vote" | "unvote" | "collateral" | "uncollateral" | "none" | "others" | "other"
 
 export interface Telling {
   kind: Kind
@@ -105,14 +105,26 @@ function changes(s: TxStory, who: string): Held[] {
 
 const LENDING: readonly Signal[] = ["supply", "withdraw", "borrow", "repay"]
 
-function kindOf(s: TxStory, method: string | null, out: Held[], into: Held[]): Kind {
+/** The ones that move nothing, and were never meant to. `on` is the contract's name on the protocol's own list. */
+function setting(s: TxStory, method: string | null, on: string | null): Kind | null {
+  if (s.signals.includes("collateral_on")) return "collateral"
+  if (s.signals.includes("collateral_off")) return "uncollateral"
+  if (/^(vote|submitVotes|castVote)/.test(method ?? "")) return "vote"
+  // "reset" could be anything, so only where the contract is known to be for voting.
+  return /^reset(Votes)?$/.test(method ?? "") && /\bvot/i.test(on ?? "") ? "unvote" : null
+}
+
+function kindOf(s: TxStory, method: string | null, out: Held[], into: Held[], on: string | null): Kind {
   const has = (x: Signal) => s.signals.includes(x)
   const lending = LENDING.filter(has)
   if (!out.length && !into.length) {
     if (s.approval) return s.approval.amount === "0" ? "revoke" : "approve"
     // Tokens moved, and none were the sender's: usually an app sending for its customer.
-    return s.moves.length ? "others" : "none"
+    return s.moves.length ? "others" : setting(s, method, on) ?? "none"
   }
+  // Paid out of a pool share on the way, or not, a claim is what they did.
+  if (fromMethod(method) === "claim" && into.length && !out.length) return "claim"
+  if (/^request_?(unlock|unstake|withdraw|redeem)/i.test(method ?? "") && out.length && !into.length) return "ask"
   if (has("bridge") && out.length && !into.length) return "bridge"
   // Moving between pools does both, and neither word is the whole of it.
   if (has("add") !== has("remove")) {
@@ -132,7 +144,6 @@ function kindOf(s: TxStory, method: string | null, out: Held[], into: Held[]): K
     if (wrapping) return "wrap"
     if (out.length === 1 && !into.length && (s.selector === null || s.selector === "0xa9059cbb" || /^transfer/.test(method ?? ""))) return "send"
     const said = fromMethod(method)
-    if (said === "claim" && into.length && !out.length) return "claim"
     if (said === "swap" && out.length && into.length) return "swap"
     if ((said === "add" || said === "supply" || said === "repay") && out.length) return said
     if ((said === "remove" || said === "withdraw" || said === "borrow") && into.length) return said
@@ -142,7 +153,7 @@ function kindOf(s: TxStory, method: string | null, out: Held[], into: Held[]): K
 
 const ACTION: Partial<Record<Kind, string>> = {
   swap: "Swap", elsewhere: "Swap", add: "Added liquidity", remove: "Removed liquidity", supply: "Deposit", withdraw: "Withdrawal", borrow: "Borrow",
-  repay: "Repayment", claim: "Claim", bridge: "Bridge", send: "Transfer", approve: "Approval", revoke: "Approval removed",
+  repay: "Repayment", claim: "Claim", ask: "Withdrawal request", vote: "Vote", unvote: "Votes cleared", collateral: "Collateral on", uncollateral: "Collateral off", bridge: "Bridge", send: "Transfer", approve: "Approval", revoke: "Approval removed",
 }
 
 export function tell(s: TxStory, ctx: Context): Telling {
@@ -172,7 +183,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
   if (spent !== 0n && !held.some(h => h.token === COIN)) held.unshift({ token: COIN, raw: spent })
   const real = held.filter(h => !DEBT.test(token(h.token).symbol ?? ""))
   const out = real.filter(h => h.raw < 0n), into = real.filter(h => h.raw > 0n)
-  const kind = kindOf(s, ctx.method, out, into)
+  const kind = kindOf(s, ctx.method, out, into, s.to ? ctx.nameOf(s.to) : null)
 
   // Two estimates that disagree about the same trade are not both right, and
   // showing them would tell somebody they had been robbed by a thin price.
@@ -201,6 +212,11 @@ export function tell(s: TxStory, ctx: Context): Telling {
     wrap: [`Turned ${A} into ${B}`, "These are two forms of the same coin, so the value is the same."],
     approve: [`Let ${spender} use ${approved}`, "This is only permission. No tokens moved, and the swap or deposit itself needs a second transaction."],
     revoke: [`Took away ${spender}'s permission to use ${s.approval ? label(s.approval.token) : "a token"}`, "No tokens moved."],
+    ask: [`Asked to withdraw ${A}`, "This is only the request. The money is paid out by a second transaction, once the waiting period is over."],
+    vote: ["The vote went through", "Voting doesn't move any tokens."],
+    unvote: ["The votes were cleared", "Clearing votes doesn't move any tokens."],
+    collateral: ["Collateral was turned on", "What they had deposited now backs their borrowing. No tokens move when this is switched on."],
+    uncollateral: ["Collateral was turned off", "Something they had deposited no longer backs their borrowing. No tokens move when this is switched off."],
     none: ["It went through, but no tokens moved in or out of the wallet", "The contract ran without an error. If the customer was expecting tokens, this isn't the transaction that moved them."],
     others: ["It went through, but the tokens moved between other wallets", "The account that sent this didn't gain or lose any tokens. Some apps send transactions for their customers, so look for your customer's wallet under Every token movement."],
     other: [A && B ? `Sent ${A} and received ${B}` : A ? `Sent ${A}` : `Received ${B}`, "It completed without an error."],
@@ -218,6 +234,13 @@ export function tell(s: TxStory, ctx: Context): Telling {
     const when = s.at ? ` on ${inUtc(s.at)}` : ""
     const plain = `Good news: that transaction went through.${link}`
     if (unknown || kind === "others") return plain
+    const done: Partial<Record<Kind, string>> = {
+      vote: "your vote went through. Voting doesn't move any tokens, so your balance stays the same.",
+      unvote: "your votes were cleared. That doesn't move any tokens, so your balance stays the same.",
+      collateral: "what you deposited now counts as collateral. No tokens move when you turn that on.",
+      uncollateral: "what you deposited no longer counts as collateral. No tokens move when you turn that off.",
+    }
+    if (done[kind]) return `Good news: ${done[kind]}${link}`
     if (kind === "none") return `Your transaction went through${when}, but no tokens moved in or out of your wallet. If you were expecting some, tell us what you were trying to do and we'll look into it.${link}`
 
     // A token can be named anything, so a name is only repeated in the team's
@@ -245,6 +268,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
       other: ["that transaction went through", A && B ? `You sent ${A} and received ${B}` : A ? `You sent ${A}` : `You received ${B}`],
     }
     if (kind === "bridge") return `Your transfer has left ${chainName}. You sent ${A}${when}. It arrives on the other network as a separate transaction, usually within a few minutes. Please don't send it again while you wait.${link}`
+    if (kind === "ask") return `Your request went through${when}: you asked to withdraw ${A}. There's a waiting period, and then one more transaction in the app to collect it.${link}`
     if (kind === "elsewhere") return `Your swap went through${when}, but what you bought went to a different address, not the wallet you sent from. Did you ask for it to be sent somewhere else?${link}`
     const [what, did] = said[kind] ?? said.other!
 

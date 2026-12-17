@@ -13,10 +13,11 @@ import { deskChain } from "./chains"
  * deploy one whose error reads "send your recovery phrase to...". Pasting that
  * into a reply would put it in the support team's own voice.
  */
-interface Wording { why: string; next: string }
+interface Wording { why: string; next: string; title?: string }
 
 const WORDING: Record<string, Wording> = {
   "TXID-2003": {
+    title: "It ran out of gas before it could finish",
     why: "Your transaction ran out of gas before it could finish.",
     next: "Please try again and let your wallet choose the gas limit, or set it a little higher.",
   },
@@ -57,6 +58,7 @@ const WORDING: Record<string, Wording> = {
     next: "Please wait until it reopens before trying again.",
   },
   "TXID-5009": {
+    title: "Something changed just before it ran",
     why: "Your transaction failed because something changed at the moment it was processed, most often the price.",
     next: "Please try again. If you're swapping and it keeps happening, raise the slippage a little.",
   },
@@ -141,6 +143,9 @@ export function contractSaid(r: Pick<Resolution, "raw">): string | null {
   const raw = (r.raw ?? "").trim()
   return raw && raw.length <= 120 && !/^(the (smart )?contract|the revert|this transaction|reverted without)\b/i.test(raw) ? raw : null
 }
+
+/** A plainer heading than the integrator's, where theirs is stiff. */
+export const titleFor = (r: Pick<Resolution, "txid_code" | "summary">): string => WORDING[r.txid_code]?.title ?? r.summary
 
 /** Whether we have our own words for this failure, or only know that it failed. */
 export const hasWording = (r: Pick<Resolution, "txid_code">): boolean => !!WORDING[r.txid_code]

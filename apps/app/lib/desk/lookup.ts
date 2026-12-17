@@ -3,7 +3,7 @@ import { errmapFor, getAptosNetworkStatus, getAptosRecentTransactions } from "@t
 import { resolveByHash } from "@/lib/resolution/gather"
 import type { Resolution } from "@/lib/resolution/types"
 import { deskChain } from "./chains"
-import { contractSaid, customerReply, hasWording, methodOf, poolShort, pullFailed, reasonUnread, walletWasShort } from "./reply"
+import { contractSaid, customerReply, hasWording, methodOf, poolShort, pullFailed, reasonUnread, titleFor, walletWasShort } from "./reply"
 import { parseQuery } from "./query"
 import { pricesAt } from "./prices"
 import { explainInner, explainQuiet } from "./quiet"
@@ -72,7 +72,7 @@ function toAnswer(r: Resolution, hash: string): DeskAnswer {
       return { ...base, outcome: "failed", title: "The contract refused it", why: `The contract's own message was: "${said}" We don't have an explanation for that one yet, so check with your developers before you reply.` }
     }
     return hasWording(r)
-      ? { ...base, outcome: "failed", title: r.summary, why: r.detail }
+      ? { ...base, outcome: "failed", title: titleFor(r), why: r.detail }
       : { ...base, outcome: "failed", title: "It failed, and we can't name the reason yet", why: "Either the contract gave an error we don't know, or it gave none. What we have is under Technical detail, for your developers." }
   }
   if (r.status === "not_submitted") return { ...base, outcome: "failed", title: r.summary, why: r.detail }

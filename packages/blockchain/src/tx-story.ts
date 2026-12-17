@@ -30,7 +30,7 @@ export interface StoryMove {
 export interface StoryToken { symbol: string | null; decimals: number | null }
 
 /** What the events say was done. Several can be true of one transaction. */
-export type Signal = "swap" | "add" | "remove" | "supply" | "withdraw" | "borrow" | "repay" | "bridge"
+export type Signal = "swap" | "add" | "remove" | "supply" | "withdraw" | "borrow" | "repay" | "bridge" | "collateral_on" | "collateral_off"
 
 export interface TxStory {
   chain: string
@@ -143,6 +143,8 @@ const MEANS = new Map<string, [Signal, number?]>(([
   ["Repay(address,address,address,uint256,bool)", "repay"],
   ["Repay(bytes32,address,address,uint256,uint256)", "repay"],
   ["RepayBorrow(address,address,uint256,uint256,uint256)", "repay", 1],
+  ["MarketEntered(address,address)", "collateral_on"],
+  ["MarketExited(address,address)", "collateral_off"],
   ["PacketSent(bytes,bytes,address)", "bridge"],
   ["DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)", "bridge"],
   ["FundsDeposited(bytes32,bytes32,uint256,uint256,uint256,uint256,uint32,uint32,uint32,bytes32,bytes32,bytes32,bytes)", "bridge"],

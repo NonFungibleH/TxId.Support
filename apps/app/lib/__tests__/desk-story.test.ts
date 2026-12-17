@@ -92,6 +92,32 @@ describe("everything else", () => {
     ["somebody else's tokens", { moves: [{ token: AAA, from: P1, to: P2, amount: one }] }, null, /moved between other wallets/],
   ])("%s", (_, s, method, title) => expect(say(s, { method }).title).toMatch(title))
 
+  it.each(["vote", "submitVotes"])("knows that %s moves nothing, and doesn't ask what went missing", method => {
+    const t = say({}, { method })
+    expect(t.title).toBe("The vote went through")
+    expect(t.reply).not.toContain("If you were expecting some")
+  })
+  it("only reads 'reset' as clearing votes on a contract known to be for voting", () => {
+    expect(say({}, { method: "reset", nameOf: a => (a === ROUTER ? "Voting" : null) }).title).toBe("The votes were cleared")
+    expect(say({}, { method: "reset" }).title).toContain("no tokens moved")
+  })
+  it.each([["collateral_on", "Collateral was turned on"], ["collateral_off", "Collateral was turned off"]] as const)("reads %s from the event, not the function's name", (signal, title) => {
+    expect(say({ signals: [signal] }).title).toBe(title)
+    expect(say({}, { method: signal === "collateral_on" ? "enterMarkets" : "exitMarket" }).title).toContain("no tokens moved")
+  })
+  it("says a request to withdraw is only half of it", () => {
+    const t = say({ moves: [out(AAA, "12" + E18)] }, { method: "requestUnlock" })
+    expect(t.title).toBe("Asked to withdraw 12 AAA")
+    expect(t.reply).toContain("one more transaction")
+    expect(t.reply).not.toContain("Good news")
+  })
+  it("doesn't call a vote a vote when tokens moved", () => {
+    expect(say({ moves: [into(USDC, "5000000")] }, { method: "vote" }).title).toBe("Received 5 USDC")
+  })
+  it("calls a claim a claim, though paying it out broke up a pool share on the way", () => {
+    const t = say({ signals: ["remove"], moves: [into(AAA, "28" + E18), into(WAVAX, "1" + E18)] }, { method: "claimLegacyIncentives" })
+    expect(t.title).toBe("Claimed 28 AAA and 1 WAVAX")
+  })
   it("never calls the token that stands for a debt something the customer received", () => {
     const D = "0x" + "d".repeat(40)
     const t = say({ signals: ["borrow"], moves: [into(USDC, "5000000"), into(D, "5000000")], tokens: { ...base.tokens, [D]: { symbol: "variableDebtAvaUSDC", decimals: 6 } } })
