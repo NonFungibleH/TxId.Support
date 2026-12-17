@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { deleteDesk, replaceDeskLink, setDeskEnabled, setDeskStage, setNamingAgreed, type DeskStage, type DeskSummary } from "@/lib/actions/desks"
 import type { DeskInput } from "@/lib/desk/setup"
-import { DESK_DAILY } from "@/lib/limits"
+import { DESK_MONTHLY } from "@/lib/limits"
 import { onNetwork, pick, summarise, wasOpened, type Filters, type Names, type Sort, type UsageRow, type UsedFilter } from "@/lib/desk/usage"
 import { DeskForm, FIELD } from "./DeskForm"
 import { DeskUsage } from "./DeskUsage"
@@ -15,7 +15,7 @@ import { DeskUsage } from "./DeskUsage"
 type Chain = { id: string; name: string }
 
 const STAGE: Record<DeskStage, string> = { ready: "Not contacted", contacted: "Contacted", using: "Agreed to use it", declined: "Not interested" }
-const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "", dailyLimit: String(DESK_DAILY) }
+const BLANK: DeskInput = { name: "", chains: [], website: "", example: "", contracts: "", contractsSource: "", logo: "", monthlyLimit: String(DESK_MONTHLY) }
 const USED: Record<UsedFilter, string> = { all: "Used or not", used: "Have used it", week: "Used in the last 7 days", limited: "Wanted more than their limit", opened: "Opened, not used", unopened: "Not opened yet" }
 const SORT: Record<Sort, string> = { name: "A to Z", used: "Most used", recent: "Used most recently", newest: "Newest" }
 const PERIODS = [7, 30, 90] as const
@@ -154,7 +154,7 @@ export function DesksManager({ desks, statsMissing, usage, needsUpdate, today, c
                       {d.lookupsAll > 0 ? (
                         <><span className="font-medium tabular-nums text-foreground">{d.lookups7d}</span> lookups this week, <span className="tabular-nums">{d.lookupsAll}</span> in total<br />
                           {d.daysActive > 0 && <>Used on {d.daysActive} day{d.daysActive === 1 ? "" : "s"}, </>}last on {day(d.lastUsedAt!)}
-                          {d.limitedAll > 0 && <><br /><span className="font-medium text-foreground">Wanted more than {d.dailyLimit} a day</span></>}</>
+                          {d.limitedAll > 0 && <><br /><span className="font-medium text-foreground">Wanted more than {d.monthlyLimit} a month</span></>}</>
                       ) : needsUpdate ? "Not used yet" : d.openedAll > 0 ? `Opened ${d.openedAll} time${d.openedAll === 1 ? "" : "s"}, not used yet` : "Not opened yet"}
                     </p>
                   )}
@@ -177,7 +177,7 @@ export function DesksManager({ desks, statsMissing, usage, needsUpdate, today, c
                   <div className="mt-4 space-y-4">
                     <DeskForm
                       chains={chains} id={d.id} onDone={() => setOpen(null)}
-                      initial={{ name: d.name, chains: d.chains, website: d.website ?? "", example: d.example ?? "", contracts: d.contracts.map(c => `${chainName(c.chain)}, ${c.address}, ${c.name}`).join("\n"), contractsSource: d.contractsSource ?? "", logo: d.logo ?? "", dailyLimit: String(d.dailyLimit) }}
+                      initial={{ name: d.name, chains: d.chains, website: d.website ?? "", example: d.example ?? "", contracts: d.contracts.map(c => `${chainName(c.chain)}, ${c.address}, ${c.name}`).join("\n"), contractsSource: d.contractsSource ?? "", logo: d.logo ?? "", monthlyLimit: String(d.monthlyLimit) }}
                     />
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-4 text-sm">
                       <label className="flex items-center gap-2">

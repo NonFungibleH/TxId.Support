@@ -1,7 +1,7 @@
 import { cache } from "react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { leftToday, openDesk } from "@/lib/desk/store"
+import { leftThisMonth, openDesk } from "@/lib/desk/store"
 import { deskChain } from "@/lib/desk/chains"
 import { walletUrl } from "@/lib/desk/lookup"
 import { DeskApp } from "@/components/desk/DeskApp"
@@ -28,7 +28,7 @@ export default async function DeskPage({ params }: { params: { link: string } })
   const opened = await read(params.link)
   if (!opened) notFound()
   const { desk, operator } = opened
-  const left = await leftToday(desk, operator)
+  const left = await leftThisMonth(desk, operator)
   return (
     <DeskApp
       link={desk.link}
@@ -39,7 +39,7 @@ export default async function DeskPage({ params }: { params: { link: string } })
       contractsCheckedOn={desk.contractsCheckedOn}
       networks={desk.chains.map(c => deskChain(c)?.name ?? c)}
       example={desk.example}
-      daily={desk.dailyLimit}
+      monthly={desk.monthlyLimit}
       leftAtFirst={left}
       note={operator && desk.id !== "demo" ? (desk.enabled ? "You're signed in as TxID, so your lookups aren't counted." : "This page is switched off. Only you can see it.") : null}
     />

@@ -24,7 +24,7 @@ export interface DeskSummary {
   website: string | null
   example: string | null
   logo: string | null
-  dailyLimit: number
+  monthlyLimit: number
   contractsSource: string | null
   enabled: boolean
   stage: DeskStage

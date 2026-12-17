@@ -22,7 +22,7 @@ export interface Usage {
   lookups: number
   opened: number
   copied: number
-  /** Our own example tried, and lookups wanted after the day's were used up. */
+  /** Our own example tried, and lookups wanted after the month's were used up. */
   examples: number
   limited: number
   /** Lookups that got an answer. "Nothing had failed" is one; a silent network isn't. */

@@ -22,12 +22,12 @@ interface Props {
   contractsCheckedOn: string | null
   example: string | null
   note: string | null
-  daily: number
-  /** Lookups left today. Null when there is no limit to show. */
+  monthly: number
+  /** Lookups left this month. Null when there is no limit to show. */
   leftAtFirst: number | null
 }
 
-export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note, daily, leftAtFirst }: Props) {
+export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note, monthly, leftAtFirst }: Props) {
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -112,7 +112,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
         <div className="mt-3 space-y-1 text-sm text-muted-foreground">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <Pulse link={link} names={networks} />
-            {left !== null && <span className="tabular-nums">{left} of {daily} lookups left today</span>}
+            {left !== null && <span className="tabular-nums">{left} of {monthly} lookups left this month</span>}
             {example && !result && !busy && (
               <button type="button" onClick={() => { setText(example); void look(example) }} className={`rounded font-medium text-[var(--desk-link)] underline-offset-4 hover:underline ${RING}`}>
                 Try an example
@@ -126,7 +126,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
           {result?.kind === "transaction" && <AnswerCard key={run} link={link} name={name} networks={networks} answer={result.answer} />}
           {result?.kind === "wallet" && <WalletResult key={run} link={link} name={name} address={result.address} networks={result.networks} />}
           {result?.kind === "contract" && <ContractResult key={run} link={link} name={name} check={result.check} />}
-          {left === 0 && !busy && <LimitReached daily={daily} name={name} />}
+          {left === 0 && !busy && <LimitReached monthly={monthly} name={name} />}
         </section>
 
         {contracts.length > 0 && <ContractList name={name} contracts={contracts} source={contractsSource} checkedOn={contractsCheckedOn} many={networks.length > 1} />}

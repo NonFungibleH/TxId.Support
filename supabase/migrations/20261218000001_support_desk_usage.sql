@@ -1,5 +1,5 @@
 -- Support pages: enough about each use to see how a team is using its page, and
--- a number of lookups each page gets a day.
+-- a number of lookups each page gets a month.
 --
 -- STILL NOT STORED: the wallet, the transaction, the text pasted in, or anything
 -- about the person. What is added is the network, the kind of result, which of
@@ -13,15 +13,15 @@ alter table public.support_desk_events
   add column if not exists code    text    check (code is null or code ~ '^TXID-[0-9]{4}$'),
   add column if not exists took_ms integer check (took_ms is null or took_ms >= 0);
 
--- How many lookups a page gets between one midnight UTC and the next.
+-- How many lookups a page gets from the first of one month to the first of the next.
 alter table public.support_desks
-  add column if not exists daily_limit integer not null default 10 check (daily_limit between 1 and 1000);
+  add column if not exists monthly_limit integer not null default 100 check (monthly_limit between 1 and 100000);
 
 -- 'opened' is a page loaded in somebody's browser, so a link preview in a chat
 -- app doesn't count. 'detail' is one transaction opened from a wallet's list:
 -- the second half of a lookup already counted, kept for what it says failed.
 -- 'example' is our own example being tried, so it is not a lookup either.
--- 'limited' is somebody wanting another lookup after the day's were used up.
+-- 'limited' is somebody wanting another lookup after the month's were used up.
 alter table public.support_desk_events drop constraint if exists support_desk_events_kind_check;
 alter table public.support_desk_events add constraint support_desk_events_kind_check
   check (kind in ('opened','wallet','transaction','contract','detail','example','limited','reply_copied'));

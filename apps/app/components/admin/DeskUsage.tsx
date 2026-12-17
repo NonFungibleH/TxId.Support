@@ -90,7 +90,7 @@ export function DeskUsage({ usage, period }: { usage: Usage; period: number }) {
     ["Lookups", u.lookups.toLocaleString("en-GB")],
     ["Answered", `${u.answered} of ${u.lookups}`, "The rest were a network that didn't reply"],
     ["Replies copied", u.copied.toLocaleString("en-GB"), "To send to a customer"],
-    ...(u.limited > 0 ? [["Over the daily limit", u.limited.toLocaleString("en-GB"), "Lookups they wanted and didn't get"] as [string, string, string]] : []),
+    ...(u.limited > 0 ? [["Over the monthly limit", u.limited.toLocaleString("en-GB"), "Lookups they wanted and didn't get"] as [string, string, string]] : []),
     ["Within 5 seconds", u.timed ? `${u.quick} of ${u.timed}` : "Not timed yet", u.timed ? "Answers we timed" : "Starts with the next lookup"],
   ]
   return (

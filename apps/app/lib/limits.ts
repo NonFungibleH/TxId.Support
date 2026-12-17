@@ -162,8 +162,8 @@ export function conversationLimitsFor(plan: Plan): { monthly: number; daily: num
  * transaction explained, so these are requests, not lookups. They guard the
  * shared chain-data quota: there is no AI cost behind this route.
  */
-/** Lookups a support page gets each day, unless its own setting says otherwise. */
-export const DESK_DAILY = 10
+/** Lookups a support page gets each month, unless its own setting says otherwise. */
+export const DESK_MONTHLY = 100
 
 export const DESK_LIMITS = {
   perIp: 60,

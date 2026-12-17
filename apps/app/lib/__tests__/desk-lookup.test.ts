@@ -24,7 +24,7 @@ const { lookup, explainTransaction, actionLabel } = await import("@/lib/desk/loo
 const desk = {
   id: "d", name: "Example", link: "x", website: null, example: null, enabled: true,
   chains: ["0xa86a", "0x2105"], contracts: [{ address: ROUTER, chain: "0xa86a", name: "Router" }],
-  logo: null, contractsSource: null, contractsCheckedOn: null, dailyLimit: 25,
+  logo: null, contractsSource: null, contractsCheckedOn: null, monthlyLimit: 25,
 }
 const reverted = (chain: string): ResolveInput => ({ hash: H, chain, onchain: "failure", revert: { cause: "revert_reason", reason: "ERC20: transfer amount exceeds balance" } })
 const silent: ResolveInput = { hash: H, pending: { cause: "lookup_failed" } }
