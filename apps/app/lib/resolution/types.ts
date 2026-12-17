@@ -159,6 +159,8 @@ export interface ResolveInput {
     errorName?: string
     rawHex?: string
     gasInfo?: { used: number; limit: number; percentUsed: number }
+    /** The gas limit the sender set. 21,000 exactly means a plain coin transfer. */
+    gasLimit?: number
   }
   /** packages/blockchain PendingDiagnosis (EVM, hash not mined). */
   pending?: {

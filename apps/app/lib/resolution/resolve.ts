@@ -36,18 +36,38 @@ function codeFromErrorText(text: string | undefined): string | null {
   // Arc's USDC blocklist, verbatim as the chain returns it (2026-11-25), and
   // Circle's FiatToken wording elsewhere. The token refused the movement.
   if (has(text, "Blocked address", "account is blacklisted")) return "TXID-4002"
-  if (has(text, "exceeds balance", "INSUFFICIENT_FUNDS", "INSUFFICIENT_PFS_FUNDS", "insufficient balance")) return "TXID-2005"
-  if (has(text, "INSUFFICIENT_OUTPUT_AMOUNT", "slippage", "UniswapV2: K", "price impact")) return "TXID-5001"
+  // A loan that would be left under-backed. Ahead of the balance and liquidity
+  // checks, whose words some of these names also contain.
+  if (has(text, "HealthFactorLowerThanLiquidationThreshold", "CollateralCannotCoverNewBorrow", "NotCollateralized", "E_AccountLiquidity", "insufficient collateral", "InsufficientCollateral")) return "TXID-5012"
+  if (has(text, "exceeds balance", "EXCEEDS_BALANCE", "ExceedsBalance", "INSUFFICIENT_FUNDS", "INSUFFICIENT_PFS_FUNDS", "insufficient balance", "InsufficientBalance")) return "TXID-2005"
+  if (has(text, "INSUFFICIENT_OUTPUT_AMOUNT", "insufficient output", "InsufficientOutputAmount", "Too little received", "TooLittleReceived", "InsufficientAmountOut", "InsufficientTokenOut", "MinimalOutputBalanceViolation", "EXCESSIVE_INPUT_AMOUNT", "Too much requested", "TooMuchRequested", "MaxAmountInExceeded", "slippage", "UniswapV2: K", "price impact")) return "TXID-5001"
   if (has(text, "INSUFFICIENT_INPUT_AMOUNT", "below minimum", "TOO_SMALL", "MIN_SIZE")) return "TXID-5002"
-  if (has(text, "INSUFFICIENT_LIQUIDITY", "not enough liquidity")) return "TXID-5003"
-  if (has(text, "EXPIRED", "deadline")) return "TXID-5004"
+  if (has(text, "INSUFFICIENT_LIQUIDITY", "insufficient liquidity", "not enough liquidity", "InsufficientCash")) return "TXID-5003"
+  if (has(text, "EXPIRED", "deadline", "Transaction too old")) return "TXID-5004"
   if (has(text, "paused", "halted")) return "TXID-5005"
+  if (has(text, "cap reached", "cap exceeded", "borrow cap", "supply cap", "BorrowCapExceeded", "SupplyCapExceeded")) return "TXID-5010"
   if (has(text, "ORDER_NOT_FOUND", "INVALID_TP_SL", "order does not exist")) return "TXID-5006"
   if (has(text, "TICK", "SIZE_TOO", "NOTIONAL", "CROSS", "PRICE_INVALID")) return "TXID-5007"
   if (has(text, "not the owner", "caller is not", "NOT_SUBACCOUNT_OWNER", "permission", "unauthorized", "unauthorised")) return "TXID-4003"
   if (has(text, "reentran")) return "TXID-6005"
   if (has(text, "overflow", "underflow", "subtraction overflow")) return "TXID-6001"
   return null
+}
+
+/**
+ * Aave v3 and its many forks revert with a bare number. "36" says nothing to
+ * anyone, so these are read from the protocol's own source (Errors.sol). Only
+ * the ones an ordinary user meets, and only under Aave's own function names:
+ * another contract's "36" is another contract's business.
+ */
+const AAVE_ACTIONS = /^(supply|supplyWithPermit|borrow|repay|repayWithPermit|repayWithATokens|withdraw|setUserUseReserveAsCollateral|setUserEMode)\b/
+const AAVE_NUMBERS: Record<string, string> = {
+  "28": "TXID-5005", "29": "TXID-5005", "32": "TXID-2005", "35": "TXID-5012", "36": "TXID-5012", "50": "TXID-5010", "51": "TXID-5010",
+}
+function codeFromAaveNumber(input: ResolveInput): string | null {
+  const method = input.evidence?.find(e => e.kind === "parameter" && e.name === "method")
+  if (method?.kind !== "parameter" || !AAVE_ACTIONS.test(method.value)) return null
+  return AAVE_NUMBERS[(input.revert?.reason ?? "").trim()] ?? null
 }
 
 /** Solidity panic selector to a contract-defect code. */
@@ -104,6 +124,15 @@ const NOT_SUBMITTED_CODES = new Set([
   "TXID-8001", "TXID-8002", "TXID-8003",
 ])
 
+/**
+ * 21,000 is the flat price of moving a coin between two wallets, and the price
+ * of any call data comes on top. So a transaction that was mined with exactly
+ * that limit and still ran out carried no call data and was sent to a CONTRACT,
+ * whose own code had nothing left to run on. Telling that person to raise the
+ * gas limit is the wrong advice: the app was never asked to do anything.
+ */
+const PLAIN_TRANSFER_GAS = 21_000
+
 /** Pick the code. This is the whole classification decision, in precedence order. */
 function classify(input: ResolveInput): string {
   // 1. Off-chain state wins: the chain cannot see it and would answer wrongly.
@@ -125,11 +154,13 @@ function classify(input: ResolveInput): string {
   }
 
   if (input.revert) {
-    if (input.revert.cause === "out_of_gas") return "TXID-2003"
+    if (input.revert.cause === "out_of_gas") {
+      return input.revert.gasLimit === PLAIN_TRANSFER_GAS ? "TXID-5011" : "TXID-2003"
+    }
     if (input.revert.cause === "state_dependent") return "TXID-5009"
     if (input.revert.cause === "panic") return codeFromPanic(input.revert.reason ?? input.revert.errorName)
     if (input.revert.cause === "revert_reason" || input.revert.cause === "custom_error") {
-      const named = codeFromErrorText(input.revert.errorName) ?? codeFromErrorText(input.revert.reason)
+      const named = codeFromErrorText(input.revert.errorName) ?? codeFromErrorText(input.revert.reason) ?? codeFromAaveNumber(input)
       if (named) return named
       return input.revert.cause === "custom_error" ? "TXID-5008" : "TXID-9001"
     }

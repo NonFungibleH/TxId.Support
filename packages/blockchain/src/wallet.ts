@@ -5,6 +5,7 @@ import { LookupUnavailableError } from "./errors"
 export { LookupUnavailableError }
 import type { TokenBalance, NativeBalance, Transaction, DecodedRevert } from "./types"
 import { decodeTxRevert } from "./decoder"
+import { askNodes, nodesFor } from "./nodes"
 import { functionSelector } from "./keccak"
 import {
   usesBlockscoutWallet,
@@ -334,28 +335,14 @@ interface MoralisTx {
  * indexer also fills fields the RPC has no concept of. But an RPC that answers
  * beats an indexer that does not.
  */
-async function rpcTransactionByHash(hash: string, chainId: string): Promise<MoralisTx | null> {
-  const rpcUrl = CHAIN_CONFIGS[chainId]?.rpcUrl
-  if (!rpcUrl) return null
+async function rpcTransactionByHash(hash: string, chainId: string, thorough = false): Promise<MoralisTx | null> {
+  const nodes = nodesFor(chainId, thorough)
+  if (nodes.length === 0) return null
 
   // `answered` is the whole point. A node replying null is a fact: it has never
   // seen this hash. A node that timed out is not. They used to be the same null.
-  const probe = async (method: string, params: unknown[]): Promise<{ answered: true; result: Record<string, string> | null } | { answered: false }> => {
-    try {
-      const res = await fetch(rpcUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal: AbortSignal.timeout(8000),
-      })
-      if (!res.ok) return { answered: false }
-      const json = (await res.json()) as { result?: Record<string, string> | null; error?: unknown }
-      if (json.error && json.result === undefined) return { answered: false }
-      return { answered: true, result: json.result ?? null }
-    } catch {
-      return { answered: false }
-    }
-  }
+  const probe = async (method: string, params: unknown[]) =>
+    (await askNodes(nodes, method, params)) as { answered: true; result: Record<string, string> | null } | { answered: false }
   const call = async (method: string, params: unknown[]) => {
     const r = await probe(method, params)
     return r.answered ? r.result : null
@@ -375,6 +362,11 @@ async function rpcTransactionByHash(hash: string, chainId: string): Promise<Mora
     call("eth_getTransactionReceipt", [hash]),
     call("eth_getBlockByNumber", [tx.blockNumber, false]),
   ])
+  // Mined, so a receipt exists, and without it nobody has said whether the
+  // transaction worked. The status below was left null here and then read as
+  // "not 1, therefore failed", which told people a payment that had gone
+  // through had not. Seen live: the default Ethereum node drops receipts.
+  if (!receipt) throw new LookupUnavailableError(chainId)
 
   const dec = (hex: string | undefined) => (hex ? String(BigInt(hex)) : "0")
   return {
@@ -405,8 +397,14 @@ export async function getTransactionByHash(
   hash: string,
   chainId: string,
   knownAbis: Record<string, string> = {},
+  /**
+   * `thorough` asks the nodes with full history INSTEAD of the indexer. Far
+   * more often right about why something failed, and it never spends the
+   * indexer quota the live widget runs on.
+   */
+  opts: { thorough?: boolean } = {},
 ): Promise<Transaction | null> {
-  if (usesBlockscoutWallet(chainId)) return bsTransactionByHash(hash, chainId, knownAbis)
+  if (usesBlockscoutWallet(chainId)) return bsTransactionByHash(hash, chainId, knownAbis, opts)
   const chain = moralisChain(chainId)
 
   // The indexer is the preferred source because it returns the whole
@@ -423,7 +421,7 @@ export async function getTransactionByHash(
   let raw: MoralisTx | null = null
   try {
     // No indexer for this chain: the RPC below is the only honest source.
-    if (!chain) throw new Error("no indexer for this chain")
+    if (!chain || opts.thorough) throw new Error("no indexer for this read")
     const res = await fetch(
       `${MORALIS_BASE}/transaction/${hash}?chain=${chain}`,
       { headers: moralisHeaders(), signal: AbortSignal.timeout(8000) },
@@ -436,7 +434,7 @@ export async function getTransactionByHash(
     // Timeout or network failure: fall through to the chain itself.
   }
 
-  if (!raw) raw = await rpcTransactionByHash(hash, chainId)
+  if (!raw) raw = await rpcTransactionByHash(hash, chainId, opts.thorough)
   if (!raw) return null
   const tx = raw as {
     hash: string
@@ -473,6 +471,7 @@ export async function getTransactionByHash(
       gasLimit: tx.gas,
       chainId,
       ...(abi ? { preloadedAbi: abi } : {}),
+      ...(opts.thorough ? { thorough: true } : {}),
     }).catch(() => undefined)
   }
 

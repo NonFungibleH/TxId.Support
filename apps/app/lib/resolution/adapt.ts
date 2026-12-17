@@ -39,6 +39,8 @@ export interface EvmDiagnosisLike {
   explanation?: string
   fix?: string | null
   method?: string | null
+  gas?: { limit?: number }
+  reasonUnread?: true
 }
 
 /** Extra context only the caller can supply. */
@@ -74,6 +76,17 @@ export function fromEvmDiagnosis(d: EvmDiagnosisLike, hash: string, ctx: CallerC
     ...(ctx.offchainState ? { offchainState: ctx.offchainState } : {}),
     ...(ctx.chainStateAt ? { chainStateAt: ctx.chainStateAt } : {}),
     ...(ctx.observedAt ? { observedAt: ctx.observedAt } : {}),
+    // Which function was called. The same revert means different things under
+    // different ones: "exceeds balance" on a repay is the wallet being short,
+    // and on a withdrawal it can be the pool.
+    // "We never read the error" and "the contract's error means nothing to us"
+    // both end as INSUFFICIENT_EVIDENCE, and only the first is worth retrying.
+    ...(d.method || d.reasonUnread ? {
+      evidence: [
+        ...(d.method ? [{ kind: "parameter" as const, name: "method", value: d.method }] : []),
+        ...(d.reasonUnread ? [{ kind: "parameter" as const, name: "revert_reason", value: "not_read" }] : []),
+      ],
+    } : {}),
   }
 
   if (PENDING_CAUSES.has(cause)) {
@@ -93,6 +106,7 @@ export function fromEvmDiagnosis(d: EvmDiagnosisLike, hash: string, ctx: CallerC
         cause: (REVERT_CAUSES.has(cause) ? cause : "unknown_revert") as NonNullable<ResolveInput["revert"]>["cause"],
         ...(d.explanation ? { reason: d.explanation } : {}),
         ...(d.error ? { errorName: d.error } : {}),
+        ...(d.gas?.limit ? { gasLimit: d.gas.limit } : {}),
       },
     }
   }

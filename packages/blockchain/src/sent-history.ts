@@ -1,0 +1,200 @@
+import { CHAIN_CONFIGS } from "./types"
+import { askNodes, nodesFor } from "./nodes"
+import { RECENT_DAYS, recentSent } from "./recent-sent"
+import { functionSelector } from "./keccak"
+
+/**
+ * What a wallet SENT, newest first, for a person about to tell a customer
+ * "I can't see a failed transaction on your wallet".
+ *
+ * WHY NOT getRecentTransactions. It cannot tell a wallet with no transactions
+ * from a source that did not answer (the Blockscout path returns [] for both),
+ * and it carries no function names. A list someone draws a conclusion from has
+ * to say whether it was read at all, and whether it is the whole history.
+ *
+ * MORALIS IS NEVER ASKED. Its quota is shared with the live widget, and a
+ * support lookup must not spend the capacity a customer's own users depend on.
+ */
+export interface SentTx {
+  hash: string
+  /** Which of the wallet's transactions this is, counting from 0. */
+  nonce: number
+  blockNumber: string
+  /** ISO 8601, or null when the source gave nothing usable. Never "now". */
+  timestamp: string | null
+  to: string | null
+  failed: boolean
+  /** Function name when the source decoded one, e.g. "repayBorrow". */
+  method: string | null
+  /** First four bytes of the call, when the source returned them. */
+  selector: string | null
+  /** True when the transaction carried no call data: a plain coin transfer. */
+  plainTransfer: boolean
+}
+
+export type SentHistoryRead =
+  /**
+   * `complete` is false when older ones exist that are not here. `days` is set
+   * when the source only looks back that far, so an empty list means "nothing
+   * lately" and not "never used". `behind` is set when some recent ones are
+   * known to be missing and could not be read. `since`: nothing sent after
+   * this is missing, absent when `complete`.
+   */
+  | { kind: "ok"; txs: SentTx[]; complete: boolean; days?: number; behind?: true; since?: string }
+  | { kind: "unavailable"; reason: string }
+
+const PAGE = 100
+const TIMEOUT_MS = 9000
+
+/**
+ * Keyless explorers speaking the Etherscan `txlist` dialect, each checked live
+ * on 2026-12-16. Networks missing here are read from their own nodes instead.
+ *
+ * Separate from BLOCKSCOUT_BASES in blockscout.ts so that adding a chain here
+ * cannot change what the assistant's other lookups do.
+ */
+const HISTORY_BASES: Record<string, string> = {
+  "0x1": "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api",
+  "0xa86a": "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api",
+  "0x1388": "https://api.routescan.io/v2/network/mainnet/evm/5000/etherscan/api",
+  "0xa": "https://optimism.blockscout.com/api",
+  "0x82": "https://unichain.blockscout.com/api",
+  "0xa729": "https://explorer.etherlink.com/api",
+}
+
+type Attempt = Extract<SentHistoryRead, { kind: "ok" }> | { kind: "failed"; reason: string }
+
+async function getJson(url: string): Promise<{ body: unknown } | { error: string }> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    if (!res.ok) return { error: `answered ${res.status}` }
+    return { body: await res.json() }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "did not answer" }
+  }
+}
+
+function isoFromSeconds(s: string | undefined): string | null {
+  const n = Number(s)
+  return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null
+}
+
+/** "repayBorrow(uint256 amount)" to "repayBorrow". Bounded, because it is chain text. */
+function methodName(fn: string | undefined): string | null {
+  const name = (fn ?? "").split("(")[0]!.trim()
+  return /^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/.test(name) ? name : null
+}
+
+/**
+ * Names for the calls people make most. A node returns no function name, and a
+ * list that reads "Contract call" twenty times helps nobody find the one the
+ * customer means.
+ */
+const COMMON_CALLS = new Map([
+  "transfer(address,uint256)", "approve(address,uint256)", "transferFrom(address,address,uint256)", "deposit()", "withdraw(uint256)",
+  "mint()", "mint(uint256)", "redeem(uint256)", "redeemUnderlying(uint256)", "borrow(uint256)", "repayBorrow()", "repayBorrow(uint256)",
+  "liquidateBorrow(address,uint256,address)", "enterMarkets(address[])", "exitMarket(address)",
+  "supply(address,uint256,address,uint16)", "borrow(address,uint256,uint256,uint16,address)", "repay(address,uint256,uint256,address)", "withdraw(address,uint256,address)",
+  "supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)", "setUserUseReserveAsCollateral(address,bool)",
+  "deposit(uint256,address)", "withdraw(uint256,address,address)", "redeem(uint256,address,address)",
+  "swapExactTokensForTokens(uint256,uint256,address[],address,uint256)", "swapExactETHForTokens(uint256,address[],address,uint256)",
+  "swapExactTokensForETH(uint256,uint256,address[],address,uint256)", "swapExactTokensForTokensSupportingFeeOnTransferTokens(uint256,uint256,address[],address,uint256)",
+  "addLiquidity(address,address,uint256,uint256,uint256,uint256,address,uint256)", "addLiquidityETH(address,uint256,uint256,uint256,address,uint256)",
+  "removeLiquidity(address,address,uint256,uint256,uint256,address,uint256)", "removeLiquidityETH(address,uint256,uint256,uint256,address,uint256)",
+  "exactInputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160))", "exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))",
+  "execute(bytes,bytes[],uint256)", "execute(bytes,bytes[])", "multicall(bytes[])", "multicall(uint256,bytes[])",
+  "stake(uint256)", "unstake(uint256)", "claim()", "getReward()", "exit()",
+].map(s => [functionSelector(s), s.split("(")[0]!]))
+
+const selectorOf = (input: string | null | undefined): string | null => (input && /^0x[0-9a-fA-F]{8}/.test(input) ? input.slice(0, 10).toLowerCase() : null)
+
+/** What can be said about a call from its data alone. */
+export const describeCall = (input: string | null | undefined): Pick<SentTx, "method" | "selector" | "plainTransfer"> => ({
+  method: COMMON_CALLS.get(selectorOf(input) ?? "") ?? null, selector: selectorOf(input), plainTransfer: !input || input === "0x",
+})
+
+async function fromTxlist(url: string, address: string): Promise<Attempt> {
+  const r = await getJson(url)
+  if ("error" in r) return { kind: "failed", reason: r.error }
+  const body = r.body as { status?: string; message?: string; result?: unknown } | null
+  // A real miss says "No transactions found". A rate limit or a missing key has
+  // the same status and a 200, so the message is the only thing separating them.
+  if (body?.status !== "1") {
+    return /^no .*found/i.test(String(body?.message ?? ""))
+      ? { kind: "ok", txs: [], complete: true }
+      : { kind: "failed", reason: typeof body?.result === "string" ? body.result : body?.message ?? "gave no usable answer" }
+  }
+  if (!Array.isArray(body.result)) return { kind: "failed", reason: "gave no list" }
+  const rows = body.result as Record<string, string | undefined>[]
+  const me = address.toLowerCase()
+  return {
+    kind: "ok",
+    complete: rows.length < PAGE,
+    txs: rows
+      .filter(t => t.hash && t.from?.toLowerCase() === me)
+      .map(t => {
+        const call = describeCall(t.input)
+        return {
+          hash: t.hash!,
+          nonce: Number(t.nonce ?? -1),
+          blockNumber: t.blockNumber ?? "",
+          timestamp: isoFromSeconds(t.timeStamp),
+          to: t.to || null,
+          failed: t.isError === "1" || t.txreceipt_status === "0",
+          ...call,
+          method: methodName(t.functionName) ?? call.method,
+        }
+      }),
+  }
+}
+
+/** Ready-made lists: further back and with function names, but often minutes behind. */
+async function fromExplorers(address: string, chainId: string): Promise<Attempt> {
+  const qs = `module=account&action=txlist&address=${address}&sort=desc&page=1&offset=${PAGE}`
+  const base = HISTORY_BASES[chainId]
+  const key = process.env.ETHERSCAN_API_KEY
+  let last: Attempt = { kind: "failed", reason: "no explorer covers this network" }
+  for (const url of [
+    ...(base ? [`${base}?${qs}`] : []),
+    ...(key ? [`https://api.etherscan.io/v2/api?chainid=${parseInt(chainId, 16)}&${qs}&apikey=${key}`] : []),
+  ]) {
+    last = await fromTxlist(url, address)
+    if (last.kind === "ok") return last
+  }
+  return last
+}
+
+/**
+ * A wallet's sent transactions, or a plain statement that they were not read.
+ *
+ * AN EXPLORER'S LIST IS CHECKED BEFORE IT IS BELIEVED. People ask minutes after
+ * something fails, and that is exactly the part a lagging explorer is missing:
+ * on 2026-12-16 two of them returned clean lists for wallets whose last
+ * transaction had just failed. The wallet's own count says how many there
+ * should be, so a list that stops short is topped up from the network.
+ */
+export async function readSentHistory(address: string, chainId: string): Promise<SentHistoryRead> {
+  const id = CHAIN_CONFIGS[chainId]?.id
+  if (!id) return { kind: "unavailable", reason: "not a network we read" }
+  const [listed, count] = await Promise.all([fromExplorers(address, id), askNodes(nodesFor(id, true), "eth_getTransactionCount", [address, "latest"])])
+  const total = count.answered && typeof count.result === "string" ? Number(count.result) : null
+  const reach = (txs: SentTx[], complete: boolean) => { const at = complete ? null : txs.at(-1)?.timestamp; return at ? { since: at } : {} }
+  if (listed.kind === "ok" && total !== null && (listed.txs[0]?.nonce ?? -1) + 1 >= total) return { ...listed, ...reach(listed.txs, listed.complete) }
+
+  try {
+    const lately = await recentSent(address, id)
+    if (listed.kind !== "ok") {
+      const { since, ...rest } = lately
+      return { kind: "ok", ...rest, days: RECENT_DAYS, ...(rest.complete ? {} : { since }) }
+    }
+    const txs = [...new Map([...lately.txs, ...listed.txs].map(t => [t.hash, t])).values()].sort((a, b) => b.nonce - a.nonce)
+    // The network was asked for the newest few only, so there can be some between the two lists.
+    const oldest = lately.txs.at(-1)
+    const gap = !!oldest && oldest.nonce > (listed.txs[0]?.nonce ?? -1) + 1
+    const complete = total !== null && txs.length >= total
+    return { kind: "ok", txs, complete, ...(gap ? { behind: true as const } : {}), ...reach(txs, complete) }
+  } catch (e) {
+    if (listed.kind === "ok") return { ...listed, complete: false, behind: true }
+    return { kind: "unavailable", reason: e instanceof Error ? e.message : "did not answer" }
+  }
+}

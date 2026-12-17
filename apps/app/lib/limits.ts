@@ -156,3 +156,15 @@ export function conversationLimitsFor(plan: Plan): { monthly: number; daily: num
     daily: PLAN_DAILY_CONV_LIMITS[plan] ?? PLAN_DAILY_CONV_LIMITS.free,
   }
 }
+
+/**
+ * Support desk pages. One wallet lookup is one request plus one per failed
+ * transaction explained, so these are requests, not lookups. They guard the
+ * shared chain-data quota: there is no AI cost behind this route.
+ */
+export const DESK_LIMITS = {
+  perIp: 60,
+  perDesk: 120,
+  all: 400,
+  windowMs: 60_000,
+} as const

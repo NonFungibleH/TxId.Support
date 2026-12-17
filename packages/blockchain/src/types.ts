@@ -459,6 +459,10 @@ export function nativeSymbol(chainId: string): string {
   return CHAIN_CONFIGS[chainId]?.nativeCurrency ?? "native token"
 }
 
+/** True when RPC_URLS names a node for this chain, i.e. somebody chose it. */
+export const hasOwnRpc = (id: string): boolean =>
+  !!CHAIN_CONFIGS[id] && CHAIN_CONFIGS[id]!.rpcUrl !== DEFAULT_CHAIN_CONFIGS[id]?.rpcUrl
+
 export const CHAIN_CONFIGS: Record<string, ChainConfig> = (() => {
   const overrides = rpcOverrides()
   const merged: Record<string, ChainConfig> = {}
