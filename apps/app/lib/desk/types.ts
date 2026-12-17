@@ -26,6 +26,8 @@ export interface Desk {
   /** Where the contract list came from, and the day it was last checked against it. */
   contractsSource: string | null
   contractsCheckedOn: string | null
+  /** Lookups between one midnight UTC and the next. */
+  dailyLimit: number
 }
 
 /** One network's pulse. `seconds` is the age of its newest block; null when no node would say. */

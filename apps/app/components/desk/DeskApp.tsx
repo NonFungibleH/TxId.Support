@@ -7,6 +7,7 @@ import { ask } from "./ask"
 import { AnswerCard } from "./AnswerCard"
 import { ContractList, type ListedContract } from "./ContractList"
 import { ContractResult } from "./ContractResult"
+import { LimitReached } from "./LimitReached"
 import { Pulse } from "./Pulse"
 import { WalletResult } from "./WalletResult"
 import { BUTTON, RING } from "./words"
@@ -21,26 +22,32 @@ interface Props {
   contractsCheckedOn: string | null
   example: string | null
   note: string | null
+  daily: number
+  /** Lookups left today. Null when there is no limit to show. */
+  leftAtFirst: number | null
 }
 
-export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note }: Props) {
+export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note, daily, leftAtFirst }: Props) {
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<Exclude<DeskLookup, { kind: "invalid" }> | null>(null)
   const [run, setRun] = useState(0)
+  const [left, setLeft] = useState(leftAtFirst)
   const latest = useRef(0)
 
   async function look(value: string) {
     if (!value.trim()) { setError("Paste a wallet address or a transaction link."); return }
     const mine = ++latest.current
     setBusy(true); setError(null); setResult(null)
-    const r = await ask<{ result: DeskLookup }>(link, { look: value })
+    const r = await ask<{ result?: DeskLookup; left: number | null }>(link, { look: value })
     // A slower, older lookup must never replace the customer now being helped.
     if (mine !== latest.current) return
     setBusy(false)
-    if (!r.ok) setError(r.error)
-    else if (r.data.result.kind === "invalid") setError(r.data.result.message)
+    if (!r.ok) { setError(r.error); return }
+    setLeft(r.data.left)
+    if (!r.data.result) return
+    if (r.data.result.kind === "invalid") setError(r.data.result.message)
     else { setResult(r.data.result); setRun(mine) }
   }
 
@@ -105,6 +112,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
         <div className="mt-3 space-y-1 text-sm text-muted-foreground">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <Pulse link={link} names={networks} />
+            {left !== null && <span className="tabular-nums">{left} of {daily} lookups left today</span>}
             {example && !result && !busy && (
               <button type="button" onClick={() => { setText(example); void look(example) }} className={`rounded font-medium text-[var(--desk-link)] underline-offset-4 hover:underline ${RING}`}>
                 Try an example
@@ -113,11 +121,12 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
           </div>
         </div>
 
-        <section aria-live="polite" className={busy || result ? "mt-10" : undefined}>
+        <section aria-live="polite" className={busy || result || left === 0 ? "mt-10" : undefined}>
           {busy && <p className="text-sm text-muted-foreground">Reading the blockchain. This usually takes a few seconds.</p>}
           {result?.kind === "transaction" && <AnswerCard key={run} link={link} name={name} networks={networks} answer={result.answer} />}
           {result?.kind === "wallet" && <WalletResult key={run} link={link} name={name} address={result.address} networks={result.networks} />}
           {result?.kind === "contract" && <ContractResult key={run} link={link} name={name} check={result.check} />}
+          {left === 0 && !busy && <LimitReached daily={daily} name={name} />}
         </section>
 
         {contracts.length > 0 && <ContractList name={name} contracts={contracts} source={contractsSource} checkedOn={contractsCheckedOn} many={networks.length > 1} />}

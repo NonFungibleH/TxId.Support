@@ -54,6 +54,9 @@ export function DeskForm({ chains, initial, id, onDone }: { chains: { id: string
       <label className="block space-y-1.5 text-sm font-medium">Where the contracts came from (optional)
         <input value={v.contractsSource} onChange={e => set({ contractsSource: e.target.value })} placeholder="docs.example.com/contracts" className={FIELD} />
       </label>
+      <label className="block space-y-1.5 text-sm font-medium">Lookups a day
+        <input type="number" min={1} max={1000} value={v.dailyLimit} onChange={e => set({ dailyLimit: e.target.value })} className={`${FIELD} block max-w-[8rem]`} />
+      </label>
       <DeskLogoField logo={v.logo} onChange={logo => set({ logo })} />
       {error && <p role="alert" className="text-sm text-red-500 dark:text-red-400">{error}</p>}
       <div className="flex gap-2">

@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server"
 import { createServiceClient } from "@/lib/supabase/server"
 import { isCurrentUserAdmin } from "@/lib/admin-auth"
 import { log } from "@/lib/logger"
+import { DESK_DAILY } from "@/lib/limits"
 import { DESK_CHAINS, isDeskChain } from "./chains"
 import type { DeskResult } from "./outcome"
 import { LOGO } from "./setup"
@@ -26,6 +27,7 @@ export interface DeskRow {
   logo?: string | null
   contracts_source?: string | null
   contracts_checked_on?: string | null
+  daily_limit?: number | null
 }
 
 export function toDesk(r: DeskRow): Desk {
@@ -36,6 +38,7 @@ export function toDesk(r: DeskRow): Desk {
     contracts: contracts.filter((c): c is DeskContract => !!c.address && !!c.chain && !!c.name),
     logo: r.logo && LOGO.test(r.logo) ? r.logo : null,
     contractsSource: r.contracts_source ?? null, contractsCheckedOn: r.contracts_checked_on ?? null,
+    dailyLimit: r.daily_limit ?? DESK_DAILY,
   }
 }
 
@@ -49,7 +52,7 @@ const demoDesk = (): Desk => ({
   id: "demo", name: "Example Protocol", link: DEMO_LINK, website: null, enabled: true,
   chains: DESK_CHAINS.map(c => c.id), contracts: [],
   example: process.env.DESK_DEMO_EXAMPLE ?? null,
-  logo: null, contractsSource: null, contractsCheckedOn: null,
+  logo: null, contractsSource: null, contractsCheckedOn: null, dailyLimit: DESK_DAILY,
 })
 
 // The generated Supabase types do not carry these tables until the migration is
@@ -86,8 +89,8 @@ export async function openDesk(link: string): Promise<{ desk: Desk; operator: bo
 }
 
 export interface DeskEvent {
-  kind: "opened" | "wallet" | "transaction" | "contract" | "detail" | "reply_copied"
-  outcome: "explained" | "nothing_found" | "unanswered" | "copied" | "opened"
+  kind: "opened" | "wallet" | "transaction" | "contract" | "detail" | "example" | "limited" | "reply_copied"
+  outcome: "explained" | "nothing_found" | "unanswered" | "copied" | "opened" | "limited"
   result: DeskResult | null
   chain: string | null
   /** One of our own codes. Never anything read from the chain. */
@@ -96,6 +99,33 @@ export interface DeskEvent {
 
 export const OPENED: DeskEvent = { kind: "opened", outcome: "opened", result: null, chain: null, code: null }
 export const COPIED: DeskEvent = { kind: "reply_copied", outcome: "copied", result: null, chain: null, code: null }
+
+export const LIMITED: DeskEvent = { kind: "limited", outcome: "limited", result: null, chain: null, code: null }
+
+/** Each is one of the day's lookups. Opening a transaction from a wallet already looked up isn't. */
+const LOOKUPS: DeskEvent["kind"][] = ["wallet", "transaction", "contract"]
+/** Opening those has its own ceiling, or it would be a way round the limit. */
+const DETAILS_PER_LOOKUP = 10
+
+/**
+ * How many lookups a page has left today, or null for no limit: our own visits,
+ * and a count we couldn't read. A fault on our side never turns a team away.
+ * A network that didn't answer isn't charged for.
+ */
+export async function leftToday(desk: Desk, operator: boolean, what: "lookups" | "details" = "lookups"): Promise<number | null> {
+  if (operator || desk.id === "demo") return null
+  const midnight = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`
+  try {
+    const { count, error } = await deskDb().from("support_desk_events").select("id", { count: "exact", head: true })
+      .eq("desk_id", desk.id).eq("by_operator", false).neq("outcome", "unanswered").gte("created_at", midnight)
+      .in("kind", what === "lookups" ? LOOKUPS : ["detail"])
+    if (error || typeof count !== "number") { log.error("desk.count_failed", undefined, { code: error?.code, reason: error?.message }); return null }
+    return Math.max(0, desk.dailyLimit * (what === "lookups" ? 1 : DETAILS_PER_LOOKUP) - count)
+  } catch (err) {
+    log.error("desk.count_failed", err)
+    return null
+  }
+}
 
 /** Count a use. Never fails the answer it accompanies. */
 export async function recordDeskEvent(desk: Desk, operator: boolean, e: DeskEvent, tookMs?: number): Promise<void> {

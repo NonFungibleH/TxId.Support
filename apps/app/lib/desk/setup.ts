@@ -24,6 +24,7 @@ export interface DeskInput {
   contracts: string
   contractsSource: string
   logo: string
+  dailyLimit: string
 }
 
 export interface DeskFields {
@@ -34,6 +35,7 @@ export interface DeskFields {
   contracts: DeskContract[]
   contracts_source: string | null
   logo: string | null
+  daily_limit: number
 }
 
 function webAddress(raw: string): string | null {
@@ -58,6 +60,9 @@ export function readDeskInput(i: DeskInput): { ok: true; fields: DeskFields } | 
   const source = i.contractsSource.trim() ? webAddress(i.contractsSource.trim()) : null
   if (i.contractsSource.trim() && !source) return no("The link for where the contracts came from doesn't look right.")
 
+  const daily_limit = Number(i.dailyLimit)
+  if (!Number.isInteger(daily_limit) || daily_limit < 1 || daily_limit > 1000) return no("Lookups a day needs to be a whole number from 1 to 1,000.")
+
   const logo = i.logo || null
   if (logo && (logo.length > LOGO_MAX || !LOGO.test(logo))) return no("That logo can't be used. Try a smaller PNG.")
 
@@ -79,5 +84,5 @@ export function readDeskInput(i: DeskInput): { ok: true; fields: DeskFields } | 
     contracts.push({ chain: chain.id, address, name: label })
   }
   if (contracts.length > 150) return no("That's more than 150 contracts. Keep the ones customers use.")
-  return { ok: true, fields: { name, chains, website, example, contracts, contracts_source: source, logo } }
+  return { ok: true, fields: { name, chains, website, example, contracts, contracts_source: source, logo, daily_limit } }
 }

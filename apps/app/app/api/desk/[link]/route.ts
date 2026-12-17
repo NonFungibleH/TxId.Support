@@ -1,4 +1,4 @@
-import { COPIED, OPENED, openDesk, recordDeskEvent } from "@/lib/desk/store"
+import { COPIED, LIMITED, leftToday, OPENED, openDesk, recordDeskEvent } from "@/lib/desk/store"
 import { explainTransaction, lookup, pulse } from "@/lib/desk/lookup"
 import { answerEvent, eventFor } from "@/lib/desk/outcome"
 import { clientIp, rateLimit } from "@/lib/rate-limit"
@@ -17,7 +17,8 @@ export const maxDuration = 60
  *
  * The link is the credential, so an unknown one gets the same 404 as a disabled
  * one. No AI is called anywhere on this path: it costs chain reads and nothing
- * else, and those are what the limits protect.
+ * else, and those are what the limits protect. Each page also has a number of
+ * lookups a day. Our own example doesn't use one up.
  */
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/
 
@@ -59,6 +60,7 @@ export async function POST(request: Request, { params }: { params: { link: strin
     const began = Date.now()
     if (typeof body?.explain === "string") {
       if (!HASH_RE.test(body.explain) || typeof body.chain !== "string" || !desk.chains.includes(body.chain)) return json({ error: "That transaction can't be looked up here." }, 400)
+      if ((await leftToday(desk, operator, "details")) === 0) return json({ error: "That's as many transactions as this page can open today. It starts again at midnight UTC." }, 429)
       const answer = await explainTransaction(body.explain, { chains: [body.chain], contracts: desk.contracts })
       // Not a lookup of its own: it is the second half of the wallet already counted.
       await recordDeskEvent(desk, operator, answerEvent("detail", answer), Date.now() - began)
@@ -66,10 +68,17 @@ export async function POST(request: Request, { params }: { params: { link: strin
     }
 
     if (typeof body?.look !== "string") return json({ error: "Nothing was pasted in." }, 400)
+    const example = desk.example !== null && body.look.trim() === desk.example
+    const left = await leftToday(desk, operator)
+    if (left === 0 && !example) {
+      await recordDeskEvent(desk, operator, LIMITED)
+      return json({ left })
+    }
     const result = await lookup(body.look, desk)
     const event = eventFor(result)
-    if (event) await recordDeskEvent(desk, operator, event, Date.now() - began)
-    return json({ result })
+    if (event) await recordDeskEvent(desk, operator, example ? { ...event, kind: "example" } : event, Date.now() - began)
+    const charged = event !== null && !example && event.outcome !== "unanswered"
+    return json({ result, left: left === null ? null : left - (charged ? 1 : 0) })
   } catch (err) {
     log.error("desk.failed", err)
     return json({ error: "Something went wrong on our side. Please try again in a minute." }, 500)

@@ -24,6 +24,7 @@ export interface DeskSummary {
   website: string | null
   example: string | null
   logo: string | null
+  dailyLimit: number
   contractsSource: string | null
   enabled: boolean
   stage: DeskStage
@@ -36,6 +37,8 @@ export interface DeskSummary {
   weeksActive: number
   daysActive: number
   openedAll: number
+  /** Times somebody wanted another lookup after the day's were used up. */
+  limitedAll: number
   lastUsedAt: string | null
   createdAt: string
 }
@@ -48,7 +51,7 @@ const note = (event: string, e: DbError) => log.error(event, undefined, { code: 
 function failed(event: string, error: DbError): Result {
   note(event, error)
   if (["PGRST204", "42703"].includes(error.code ?? "")) {
-    return { ok: false, error: "The database needs an update first: run supabase/migrations/20261217000001_support_desk_branding.sql." }
+    return { ok: false, error: "The database needs an update first: run the newest support_desk files in supabase/migrations." }
   }
   return { ok: false, error: "That didn't save. Please try again." }
 }
@@ -96,7 +99,7 @@ export async function listDesks(): Promise<{ ok: true; desks: DeskSummary[]; sta
         ...d, stage: r.stage as DeskStage, namingAgreedAt: r.naming_agreed_at,
         lookups7d: n("lookups_7d"), lookups30d: n("lookups_30d"), lookupsAll: n("lookups_all"),
         explainedAll: n("explained_all"), copiedAll: n("copied_all"), weeksActive: n("weeks_active"),
-        daysActive: n("days_active"), openedAll: n("opened_all"), createdAt: r.created_at,
+        daysActive: n("days_active"), openedAll: n("opened_all"), limitedAll: n("limited_all"), createdAt: r.created_at,
         lastUsedAt: (s?.last_used_at as string | null) ?? null,
       }
     }),

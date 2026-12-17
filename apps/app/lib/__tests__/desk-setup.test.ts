@@ -4,7 +4,7 @@ import { eventFor } from "@/lib/desk/outcome"
 import type { DeskNetwork } from "@/lib/desk/types"
 
 const ADDR = "0x" + "a".repeat(40)
-const input = { name: "Example", chains: ["0xa86a"], website: "", example: "", contracts: "", contractsSource: "", logo: "" }
+const input = { name: "Example", chains: ["0xa86a"], website: "", example: "", contracts: "", contractsSource: "", logo: "", dailyLimit: "25" }
 
 describe("makeLink", () => {
   // The database refuses any link that does not match this, so they must agree.
@@ -15,7 +15,7 @@ describe("makeLink", () => {
 
 describe("readDeskInput", () => {
   it("accepts the least it can", () => {
-    expect(readDeskInput(input)).toEqual({ ok: true, fields: { name: "Example", chains: ["0xa86a"], website: null, example: null, contracts: [], contracts_source: null, logo: null } })
+    expect(readDeskInput(input)).toEqual({ ok: true, fields: { name: "Example", chains: ["0xa86a"], website: null, example: null, contracts: [], contracts_source: null, logo: null, daily_limit: 25 } })
   })
   it("tidies a website and takes the hash out of an example link", () => {
     const r = readDeskInput({ ...input, website: "example.com/", example: `https://snowtrace.io/tx/0x${"b".repeat(64)}` })
@@ -30,6 +30,7 @@ describe("readDeskInput", () => {
     [{ contracts: `Narnia, ${ADDR}, x` }, /Narnia/], [{ contracts: "Avalanche, 0x12, x" }, /line 1.*address/], [{ contracts: `Avalanche, ${ADDR}` }, /short name/],
     [{ contractsSource: "nowhere" }, /came from/],
     // A picture that can carry script, one fetched from somewhere else, and one too big.
+    [{ dailyLimit: "0" }, /whole number/], [{ dailyLimit: "2.5" }, /whole number/], [{ dailyLimit: "lots" }, /whole number/],
     [{ logo: "data:image/svg+xml;base64,PHN2Zz4=" }, /logo/], [{ logo: "https://example.com/logo.png" }, /logo/], [{ logo: "data:image/png;base64," + "A".repeat(90_001) }, /logo/],
   ])("explains what is wrong with %j", (patch, want) => {
     const r = readDeskInput({ ...input, ...patch })

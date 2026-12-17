@@ -1,12 +1,15 @@
 import { cache } from "react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { openDesk } from "@/lib/desk/store"
+import { leftToday, openDesk } from "@/lib/desk/store"
 import { deskChain } from "@/lib/desk/chains"
 import { walletUrl } from "@/lib/desk/lookup"
 import { DeskApp } from "@/components/desk/DeskApp"
 
 export const dynamic = "force-dynamic"
+// "force-dynamic" alone still let Next keep the database's answer, so a page we
+// had switched off or changed went on being served as it was.
+export const fetchCache = "force-no-store"
 
 const read = cache(openDesk)
 
@@ -25,6 +28,7 @@ export default async function DeskPage({ params }: { params: { link: string } })
   const opened = await read(params.link)
   if (!opened) notFound()
   const { desk, operator } = opened
+  const left = await leftToday(desk, operator)
   return (
     <DeskApp
       link={desk.link}
@@ -35,6 +39,8 @@ export default async function DeskPage({ params }: { params: { link: string } })
       contractsCheckedOn={desk.contractsCheckedOn}
       networks={desk.chains.map(c => deskChain(c)?.name ?? c)}
       example={desk.example}
+      daily={desk.dailyLimit}
+      leftAtFirst={left}
       note={operator && desk.id !== "demo" ? (desk.enabled ? "You're signed in as TxID, so your lookups aren't counted." : "This page is switched off. Only you can see it.") : null}
     />
   )

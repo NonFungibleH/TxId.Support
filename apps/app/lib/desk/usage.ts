@@ -22,6 +22,9 @@ export interface Usage {
   lookups: number
   opened: number
   copied: number
+  /** Our own example tried, and lookups wanted after the day's were used up. */
+  examples: number
+  limited: number
   /** Lookups that got an answer. "Nothing had failed" is one; a silent network isn't. */
   answered: number
   /** Out of the answers we timed, how many came within five seconds. */
@@ -74,6 +77,7 @@ export function summarise(rows: UsageRow[], period: number, today: string, names
   const timed = lookups.filter(r => r.slow !== null)
   return {
     lookups: sum(lookups), opened: sum(within.filter(r => r.kind === "opened")), copied: sum(within.filter(r => r.kind === "reply_copied")),
+    examples: sum(within.filter(r => r.kind === "example")), limited: sum(within.filter(r => r.kind === "limited")),
     answered: sum(lookups.filter(r => r.outcome !== "unanswered")), quick: sum(timed.filter(r => !r.slow)), timed: sum(timed),
     days: Array.from({ length: period }, (_, i) => dayBefore(today, period - 1 - i)).map(day => ({ day, n: perDay.get(day) ?? 0 })),
     looked: rank(lookups, r => r.kind, k => LOOKED[k] ?? k), found: rank(lookups, r => r.result, k => FOUND[k] ?? k),
@@ -83,11 +87,11 @@ export function summarise(rows: UsageRow[], period: number, today: string, names
   }
 }
 
-export type UsedFilter = "all" | "used" | "week" | "opened" | "unopened"
+export type UsedFilter = "all" | "used" | "week" | "limited" | "opened" | "unopened"
 export type Sort = "name" | "used" | "recent" | "newest"
 export interface Filters { text: string; chain: string | null; used: UsedFilter; stage: string | null; sort: Sort }
 
-interface Listed { id: string; name: string; chains: string[]; stage: string; lookupsAll: number; lookups7d: number; openedAll: number; lastUsedAt: string | null; createdAt: string }
+interface Listed { id: string; name: string; chains: string[]; stage: string; lookupsAll: number; lookups7d: number; openedAll: number; limitedAll: number; lastUsedAt: string | null; createdAt: string }
 
 /** `openedAll` is only counted from when the database was updated, so any use at all also means opened. */
 export const wasOpened = (d: Pick<Listed, "openedAll" | "lookupsAll">) => d.openedAll > 0 || d.lookupsAll > 0
@@ -97,7 +101,7 @@ export function pick<T extends Listed>(desks: T[], f: Filters, chainName: (id: s
   const keep = desks.filter(d =>
     (!q || d.name.toLowerCase().includes(q) || d.chains.some(c => chainName(c).toLowerCase().includes(q))) &&
     (!f.chain || d.chains.includes(f.chain)) && (!f.stage || d.stage === f.stage) &&
-    (f.used === "all" || (f.used === "used" ? d.lookupsAll > 0 : f.used === "week" ? d.lookups7d > 0 : f.used === "opened" ? wasOpened(d) && d.lookupsAll === 0 : !wasOpened(d))))
+    (f.used === "all" || (f.used === "used" ? d.lookupsAll > 0 : f.used === "week" ? d.lookups7d > 0 : f.used === "limited" ? d.limitedAll > 0 : f.used === "opened" ? wasOpened(d) && d.lookupsAll === 0 : !wasOpened(d))))
   const by: Record<Sort, (a: T, b: T) => number> = {
     name: () => 0, used: (a, b) => b.lookupsAll - a.lookupsAll || b.openedAll - a.openedAll,
     recent: (a, b) => (b.lastUsedAt ?? "").localeCompare(a.lastUsedAt ?? ""), newest: (a, b) => b.createdAt.localeCompare(a.createdAt),

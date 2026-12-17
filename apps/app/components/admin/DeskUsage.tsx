@@ -84,12 +84,13 @@ function Bars({ title, rows, none }: { title: string; rows: Ranked[]; none: stri
 export function DeskUsage({ usage, period }: { usage: Usage; period: number }) {
   const u = usage
   if (u.lookups === 0) {
-    return <p className="text-sm text-muted-foreground">No lookups in the last {period} days{u.opened > 0 ? `, but the page was opened ${times(u.opened, "time")}` : ""}.</p>
+    return <p className="text-sm text-muted-foreground">No lookups in the last {period} days{u.opened > 0 ? `, but the page was opened ${times(u.opened, "time")}${u.examples > 0 ? ` and the example tried ${times(u.examples, "time")}` : ""}` : ""}.</p>
   }
   const figures: [string, string, string?][] = [
     ["Lookups", u.lookups.toLocaleString("en-GB")],
     ["Answered", `${u.answered} of ${u.lookups}`, "The rest were a network that didn't reply"],
     ["Replies copied", u.copied.toLocaleString("en-GB"), "To send to a customer"],
+    ...(u.limited > 0 ? [["Over the daily limit", u.limited.toLocaleString("en-GB"), "Lookups they wanted and didn't get"] as [string, string, string]] : []),
     ["Within 5 seconds", u.timed ? `${u.quick} of ${u.timed}` : "Not timed yet", u.timed ? "Answers we timed" : "Starts with the next lookup"],
   ]
   return (

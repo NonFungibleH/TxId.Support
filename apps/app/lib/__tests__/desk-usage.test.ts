@@ -8,8 +8,8 @@ const sum = (rows: UsageRow[], period = 7) => summarise(rows, period, T, names)
 
 describe("summarise", () => {
   it("counts lookups, and not the page opens, details or copies beside them", () => {
-    const u = sum([row({ n: 3 }), row({ kind: "opened", outcome: "opened" }), row({ kind: "detail" }), row({ kind: "reply_copied", outcome: "copied" })])
-    expect([u.lookups, u.opened, u.copied]).toEqual([3, 1, 1])
+    const u = sum([row({ n: 3 }), row({ kind: "opened", outcome: "opened" }), row({ kind: "detail" }), row({ kind: "reply_copied", outcome: "copied" }), row({ kind: "example" }), row({ kind: "limited", outcome: "limited" })])
+    expect([u.lookups, u.opened, u.copied, u.examples, u.limited]).toEqual([3, 1, 1, 1, 1])
   })
   it("fills the quiet days in, ending today", () => {
     const u = sum([row(), row({ day: "2026-12-12", n: 4 })])
@@ -40,12 +40,13 @@ describe("onNetwork", () => {
 })
 
 describe("pick", () => {
-  const d = (name: string, o = {}) => ({ id: name, name, chains: ["0x1"], stage: "ready", lookupsAll: 0, lookups7d: 0, openedAll: 0, lastUsedAt: null as string | null, createdAt: "2026-12-01", ...o })
-  const all = [d("beta", { lookupsAll: 5, lookups7d: 1, openedAll: 2, lastUsedAt: "2026-12-16" }), d("Alpha", { chains: ["aptos"], openedAll: 1 }), d("gamma", { stage: "contacted" }), d("delta", { lookupsAll: 9, lastUsedAt: "2026-12-02" })]
+  const d = (name: string, o = {}) => ({ id: name, name, chains: ["0x1"], stage: "ready", lookupsAll: 0, lookups7d: 0, openedAll: 0, limitedAll: 0, lastUsedAt: null as string | null, createdAt: "2026-12-01", ...o })
+  const all = [d("beta", { lookupsAll: 5, lookups7d: 1, openedAll: 2, lastUsedAt: "2026-12-16" }), d("Alpha", { chains: ["aptos"], openedAll: 1 }), d("gamma", { stage: "contacted" }), d("delta", { lookupsAll: 9, limitedAll: 2, lastUsedAt: "2026-12-02" })]
   const f = (o: Partial<Filters>) => pick(all, { text: "", chain: null, used: "all", stage: null, sort: "name", ...o }, c => names.chains[c as "0x1"] ?? c).map(x => x.name)
   it("finds only the ones in use", () => {
     expect(f({ used: "used" })).toEqual(["beta", "delta"])
     expect(f({ used: "week" })).toEqual(["beta"])
+    expect(f({ used: "limited" })).toEqual(["delta"])
     expect(f({ used: "opened" })).toEqual(["Alpha"])
     expect(f({ used: "unopened" })).toEqual(["gamma"])
   })
