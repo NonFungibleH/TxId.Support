@@ -1,13 +1,14 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { ArrowRight, EyeOff, Loader2, Lock, Search, ShieldCheck } from "lucide-react"
+import { ArrowRight, EyeOff, Globe, Loader2, Lock, Search, ShieldCheck } from "lucide-react"
 import type { DeskLookup } from "@/lib/desk/types"
 import { ask } from "./ask"
 import { AnswerCard } from "./AnswerCard"
 import { ContractList, type ListedContract } from "./ContractList"
 import { ContractResult } from "./ContractResult"
 import { LimitReached } from "./LimitReached"
+import { Plans } from "./Plans"
 import { Pulse } from "./Pulse"
 import { WalletResult } from "./WalletResult"
 import { BUTTON, RING } from "./words"
@@ -25,9 +26,10 @@ interface Props {
   daily: number
   /** Lookups left today. Null when there is no limit to show. */
   leftAtFirst: number | null
+  plansAtFirst: boolean
 }
 
-export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note, daily, leftAtFirst }: Props) {
+export function DeskApp({ link, name, logo, networks, contracts, contractsSource, contractsCheckedOn, example, note, daily, leftAtFirst, plansAtFirst }: Props) {
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +37,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
   const [run, setRun] = useState(0)
   const [left, setLeft] = useState(leftAtFirst)
   const latest = useRef(0)
+  const plans = plansAtFirst || left === 0
 
   async function look(value: string) {
     if (!value.trim()) { setError("Paste a wallet address or a transaction link."); return }
@@ -126,10 +129,17 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
           {result?.kind === "transaction" && <AnswerCard key={run} link={link} name={name} networks={networks} answer={result.answer} />}
           {result?.kind === "wallet" && <WalletResult key={run} link={link} name={name} address={result.address} networks={result.networks} />}
           {result?.kind === "contract" && <ContractResult key={run} link={link} name={name} check={result.check} />}
-          {left === 0 && !busy && <LimitReached daily={daily} name={name} />}
+          {plans && result && result.kind !== "contract" && left !== 0 && (
+            <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              <Globe aria-hidden className="size-4 shrink-0" /> Want customers to get this answer themselves?
+              <a href="#plans" className={`rounded font-medium text-[var(--desk-link)] underline-offset-4 hover:underline ${RING}`}>See the public page</a>
+            </p>
+          )}
+          {left === 0 && !busy && <LimitReached daily={daily} />}
         </section>
 
         {contracts.length > 0 && <ContractList name={name} contracts={contracts} source={contractsSource} checkedOn={contractsCheckedOn} many={networks.length > 1} />}
+        {plans && <Plans name={name} daily={daily} />}
       </main>
 
       <footer className="border-t border-border">

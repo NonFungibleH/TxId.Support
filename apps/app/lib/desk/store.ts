@@ -5,6 +5,7 @@ import { log } from "@/lib/logger"
 import { DESK_DAILY } from "@/lib/limits"
 import { DESK_CHAINS, isDeskChain } from "./chains"
 import type { DeskResult } from "./outcome"
+import { PLANS_AFTER } from "./plans"
 import { LOGO } from "./setup"
 import type { Desk, DeskContract } from "./types"
 
@@ -124,6 +125,18 @@ export async function leftToday(desk: Desk, operator: boolean, what: "lookups" |
   } catch (err) {
     log.error("desk.count_failed", err)
     return null
+  }
+}
+
+/** Has this team had enough from its page to be shown what else it can have? Not being able to tell is a no. */
+export async function plansDue(desk: Desk, operator: boolean): Promise<boolean> {
+  if (operator || desk.id === "demo") return true
+  try {
+    const { count, error } = await deskDb().from("support_desk_events").select("id", { count: "exact", head: true })
+      .eq("desk_id", desk.id).eq("by_operator", false).in("kind", LOOKUPS)
+    return !error && typeof count === "number" && count >= PLANS_AFTER
+  } catch {
+    return false
   }
 }
 
