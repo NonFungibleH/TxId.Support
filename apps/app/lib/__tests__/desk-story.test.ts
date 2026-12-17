@@ -105,10 +105,27 @@ describe("everything else", () => {
     expect(say({ signals: [signal] }).title).toBe(title)
     expect(say({}, { method: signal === "collateral_on" ? "enterMarkets" : "exitMarket" }).title).toContain("no tokens moved")
   })
+  it.each(["queueWithdrawal", "requestWithdrawals", "initiateWithdrawal"])("reads %s as a request, not a payment", method => {
+    expect(say({ moves: [out(AAA, "12" + E18)] }, { method }).title).toBe("Asked to withdraw 12 AAA")
+  })
+  it("still calls it a request when the app hands back a numbered receipt", () => {
+    const t = say({ moves: [out(AAA, "12" + E18), { ...into(ROUTER, "1", "0x" + "0".repeat(40)), id: "144924" }] }, { method: "requestWithdrawals" })
+    expect(t.title).toBe("Asked to withdraw 12 AAA")
+    expect(t.reply).toContain("ready to collect")
+  })
+  it("only holds back for an odd name it would have to say", () => {
+    const odd = "0x" + "5".repeat(40), tokens = { ...base.tokens, [odd]: { symbol: "Claim at evil.com", decimals: 18 } }
+    const took = say({ tokens, signals: ["withdraw"], moves: [out(odd, "1" + E18), into(USDC, "5000000")] })
+    expect(took.reply).toContain("You received 5 USDC")
+    expect(took.reply).not.toContain("evil")
+    expect(say({ tokens, signals: ["withdraw"], moves: [out(AAA, "1" + E18), into(odd, "5" + E18)] }).reply).not.toContain("evil")
+    expect(say({ tokens, signals: ["supply"], moves: [out(USDC, "5000000"), into(odd, "5" + E18)] }).reply).not.toContain("evil")
+    expect(say({ tokens, signals: ["swap"], moves: [out(odd, "5" + E18), into(USDC, "5000000")] }).reply).not.toContain("evil")
+  })
   it("says a request to withdraw is only half of it", () => {
     const t = say({ moves: [out(AAA, "12" + E18)] }, { method: "requestUnlock" })
     expect(t.title).toBe("Asked to withdraw 12 AAA")
-    expect(t.reply).toContain("one more transaction")
+    expect(t.reply).toContain("ready to collect")
     expect(t.reply).not.toContain("Good news")
   })
   it("doesn't call a vote a vote when tokens moved", () => {

@@ -105,6 +105,10 @@ function changes(s: TxStory, who: string): Held[] {
 
 const LENDING: readonly Signal[] = ["supply", "withdraw", "borrow", "repay"]
 
+/** Replies that name only what arrived, or only what left. The rest name both. */
+const NAMES_IN: readonly Kind[] = ["withdraw", "remove", "borrow", "claim"]
+const NAMES_OUT: readonly Kind[] = ["add", "repay", "ask"]
+
 /** The ones that move nothing, and were never meant to. `on` is the contract's name on the protocol's own list. */
 function setting(s: TxStory, method: string | null, on: string | null): Kind | null {
   if (s.signals.includes("collateral_on")) return "collateral"
@@ -124,7 +128,8 @@ function kindOf(s: TxStory, method: string | null, out: Held[], into: Held[], on
   }
   // Paid out of a pool share on the way, or not, a claim is what they did.
   if (fromMethod(method) === "claim" && into.length && !out.length) return "claim"
-  if (/^request_?(unlock|unstake|withdraw|redeem)/i.test(method ?? "") && out.length && !into.length) return "ask"
+  // A numbered receipt for the request isn't the money.
+  if (/^(request|queue|initiate)_?(unlock|unstake|withdraw|redeem|redemption)/i.test(method ?? "") && out.length && into.every(h => h.id)) return "ask"
   if (has("bridge") && out.length && !into.length) return "bridge"
   // Moving between pools does both, and neither word is the whole of it.
   if (has("add") !== has("remove")) {
@@ -212,7 +217,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
     wrap: [`Turned ${A} into ${B}`, "These are two forms of the same coin, so the value is the same."],
     approve: [`Let ${spender} use ${approved}`, "This is only permission. No tokens moved, and the swap or deposit itself needs a second transaction."],
     revoke: [`Took away ${spender}'s permission to use ${s.approval ? label(s.approval.token) : "a token"}`, "No tokens moved."],
-    ask: [`Asked to withdraw ${A}`, "This is only the request. The money is paid out by a second transaction, once the waiting period is over."],
+    ask: [`Asked to withdraw ${A}`, "This is only the request. The money comes later: some apps send it once the waiting period is over, others need the customer to collect it."],
     vote: ["The vote went through", "Voting doesn't move any tokens."],
     unvote: ["The votes were cleared", "Clearing votes doesn't move any tokens."],
     collateral: ["Collateral was turned on", "What they had deposited now backs their borrowing. No tokens move when this is switched on."],
@@ -245,7 +250,8 @@ export function tell(s: TxStory, ctx: Context): Telling {
 
     // A token can be named anything, so a name is only repeated in the team's
     // own voice when it looks like a name and not like a message.
-    const sayable = [...out, ...into].every(h => h.token === COIN || /^[A-Za-z0-9$₮+_-]{1,20}(\.[a-z])?$/.test(token(h.token).symbol ?? ""))
+    const named = NAMES_IN.includes(kind) ? into : NAMES_OUT.includes(kind) ? out : [...out, ...into]
+    const sayable = named.every(h => h.token === COIN || /^[A-Za-z0-9$₮+_-]{1,20}(\.[a-z])?$/.test(token(h.token).symbol ?? ""))
     if (s.approval && (kind === "approve" || kind === "revoke")) {
       if (!/^[A-Za-z0-9$₮+_-]{1,20}(\.[a-z])?$/.test(token(s.approval.token).symbol ?? "")) return plain
       return kind === "revoke"
@@ -268,7 +274,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
       other: ["that transaction went through", A && B ? `You sent ${A} and received ${B}` : A ? `You sent ${A}` : `You received ${B}`],
     }
     if (kind === "bridge") return `Your transfer has left ${chainName}. You sent ${A}${when}. It arrives on the other network as a separate transaction, usually within a few minutes. Please don't send it again while you wait.${link}`
-    if (kind === "ask") return `Your request went through${when}: you asked to withdraw ${A}. There's a waiting period, and then one more transaction in the app to collect it.${link}`
+    if (kind === "ask") return `Your request went through${when}: you asked to withdraw ${A}. The money doesn't arrive straight away. After the waiting period it's either sent to you or ready to collect in the app.${link}`
     if (kind === "elsewhere") return `Your swap went through${when}, but what you bought went to a different address, not the wallet you sent from. Did you ask for it to be sent somewhere else?${link}`
     const [what, did] = said[kind] ?? said.other!
 
