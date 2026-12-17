@@ -104,26 +104,68 @@ export const LIMITED: DeskEvent = { kind: "limited", outcome: "limited", result:
 
 /** Each is one of the month's lookups. Opening a transaction from a wallet already looked up isn't. */
 const LOOKUPS: DeskEvent["kind"][] = ["wallet", "transaction", "contract"]
-/** Opening those has its own ceiling, or it would be a way round the limit. */
-const DETAILS_PER_LOOKUP = 10
+/** Everything that asks a network something, charged for or not. */
+const ASKS: DeskEvent["kind"][] = [...LOOKUPS, "detail", "example"]
+/** Several of those go with one lookup, so a page may make this many for each one it has. */
+const ASKS_PER_LOOKUP = 10
+
+/** The 1st of this month, in UTC. */
+const monthStart = () => `${new Date().toISOString().slice(0, 7)}-01T00:00:00Z`
 
 /**
  * How many lookups a page has left this month, or null for no limit: our own visits,
  * and a count we couldn't read. A fault on our side never turns a team away.
  * A network that didn't answer isn't charged for.
  */
-export async function leftThisMonth(desk: Desk, operator: boolean, what: "lookups" | "details" = "lookups"): Promise<number | null> {
+export async function leftThisMonth(desk: Desk, operator: boolean): Promise<number | null> {
   if (operator || desk.id === "demo") return null
-  const since = `${new Date().toISOString().slice(0, 7)}-01T00:00:00Z`
   try {
     const { count, error } = await deskDb().from("support_desk_events").select("id", { count: "exact", head: true })
-      .eq("desk_id", desk.id).eq("by_operator", false).neq("outcome", "unanswered").gte("created_at", since)
-      .in("kind", what === "lookups" ? LOOKUPS : ["detail"])
+      .eq("desk_id", desk.id).eq("by_operator", false).neq("outcome", "unanswered").gte("created_at", monthStart()).in("kind", LOOKUPS)
     if (error || typeof count !== "number") { log.error("desk.count_failed", undefined, { code: error?.code, reason: error?.message }); return null }
-    return Math.max(0, desk.monthlyLimit * (what === "lookups" ? 1 : DETAILS_PER_LOOKUP) - count)
+    return Math.max(0, desk.monthlyLimit - count)
   } catch (err) {
     log.error("desk.count_failed", err)
     return null
+  }
+}
+
+export interface Ask { id: number | null; over: boolean }
+
+/**
+ * Write down that a network is about to be asked, then see whether the page is
+ * past the most it can ever ask for. In that order, so hundreds arriving at once
+ * can't all be let in before any of them is counted. An incomplete answer is
+ * never charged to the team, and without this it would have had no limit at all.
+ */
+export async function startAsk(desk: Desk, operator: boolean, kind: "transaction" | "detail" | "example"): Promise<Ask> {
+  if (desk.id === "demo") return { id: null, over: false }
+  try {
+    const { data, error } = await deskDb().from("support_desk_events").insert({ desk_id: desk.id, by_operator: operator, kind, outcome: "unanswered" }).select("id").single()
+    if (error) { log.error("desk.record_failed", undefined, { code: error.code, reason: error.message }); return { id: null, over: false } }
+    const id = data.id as number
+    if (operator) return { id, over: false }
+    const { count } = await deskDb().from("support_desk_events").select("id", { count: "exact", head: true })
+      .eq("desk_id", desk.id).eq("by_operator", false).gte("created_at", monthStart()).in("kind", ASKS)
+    if (typeof count !== "number" || count <= desk.monthlyLimit * ASKS_PER_LOOKUP) return { id, over: false }
+    log.warn("desk.ceiling_reached", { desk: desk.name })
+    await finishAsk({ id, over: true }, desk, operator, LIMITED)
+    return { id, over: true }
+  } catch (err) {
+    log.error("desk.record_failed", err)
+    return { id: null, over: false }
+  }
+}
+
+/** Say what came of it. Null for a mistyped paste, which asked nothing and is forgotten. */
+export async function finishAsk(ask: Ask, desk: Desk, operator: boolean, e: DeskEvent | null, tookMs?: number): Promise<void> {
+  if (ask.id === null) return e ? recordDeskEvent(desk, operator, e, tookMs) : undefined
+  try {
+    const events = deskDb().from("support_desk_events")
+    const { error } = await (e ? events.update({ ...e, took_ms: tookMs === undefined ? null : Math.round(tookMs) }) : events.delete()).eq("id", ask.id)
+    if (error) log.error("desk.record_failed", undefined, { code: error.code, reason: error.message })
+  } catch (err) {
+    log.error("desk.record_failed", err)
   }
 }
 

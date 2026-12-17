@@ -246,11 +246,26 @@ async function readWallet(address: string, desk: Desk): Promise<DeskLookup> {
   return { kind: "wallet", address, networks }
 }
 
+/** The last answer from each network, so opening a page over and over doesn't ask again each time. */
+const PULSE_MS = 20_000
+const pulses = new Map<string, { at: number; seconds: Promise<number | null> }>()
+
 /** Is it the network, or just this customer? One line per network. */
 export async function pulse(desk: Pick<Desk, "chains">): Promise<DeskPulse[]> {
   const age = async (c: string) => (c === "aptos" ? (await getAptosNetworkStatus().catch(() => null))?.secondsBehind ?? null : secondsSinceBlock(c))
-  // Free nodes drop the odd request, so one silence is asked about twice.
-  return Promise.all(desk.chains.map(async c => ({ name: deskChain(c)?.name ?? c, seconds: (await age(c)) ?? (await age(c)) })))
+  return Promise.all(desk.chains.map(async c => {
+    const now = Date.now()
+    let last = pulses.get(c)
+    if (!last || now - last.at > PULSE_MS) {
+      // Free nodes drop the odd request, so one silence is asked about twice.
+      last = { at: now, seconds: (async () => (await age(c)) ?? (await age(c)))() }
+      pulses.set(c, last)
+    }
+    const seconds = await last.seconds
+    // Silence is never kept: the next person gets a fresh try.
+    if (seconds === null) pulses.delete(c)
+    return { name: deskChain(c)?.name ?? c, seconds }
+  }))
 }
 
 /** Whatever was pasted in, answered. Never throws for a chain that is down. */

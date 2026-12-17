@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import { ArrowRight, EyeOff, Loader2, Lock, Search, ShieldCheck } from "lucide-react"
+import { DESK_MONTHLY } from "@/lib/limits"
 import type { DeskLookup } from "@/lib/desk/types"
 import { ask } from "./ask"
 import { AnswerCard } from "./AnswerCard"
@@ -10,7 +11,7 @@ import { ContractResult } from "./ContractResult"
 import { LimitReached } from "./LimitReached"
 import { Pulse } from "./Pulse"
 import { WalletResult } from "./WalletResult"
-import { BUTTON, RING } from "./words"
+import { BUTTON, paidPlans, RING } from "./words"
 
 interface Props {
   link: string
@@ -35,6 +36,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
   const [run, setRun] = useState(0)
   const [left, setLeft] = useState(leftAtFirst)
   const latest = useRef(0)
+  const free = monthly <= DESK_MONTHLY
 
   async function look(value: string) {
     if (!value.trim()) { setError("Paste a wallet address or a transaction link."); return }
@@ -112,13 +114,14 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
         <div className="mt-3 space-y-1 text-sm text-muted-foreground">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <Pulse link={link} names={networks} />
-            {left !== null && <span className="tabular-nums">{left} of {monthly} lookups left this month</span>}
+            <span className="tabular-nums">{left === null ? `${monthly} ${free ? "free " : ""}lookups a month` : `${left} of ${monthly} ${free ? "free " : ""}lookups left this month`}</span>
             {example && !result && !busy && (
               <button type="button" onClick={() => { setText(example); void look(example) }} className={`rounded font-medium text-[var(--desk-link)] underline-offset-4 hover:underline ${RING}`}>
                 Try an example
               </button>
             )}
           </div>
+          {free && <p>If your team ever needs more, <a href={paidPlans(name)} className={`rounded underline underline-offset-4 hover:text-foreground ${RING}`}>there are paid plans</a>.</p>}
         </div>
 
         <section aria-live="polite" className={busy || result || left === 0 ? "mt-10" : undefined}>

@@ -1,4 +1,4 @@
-import { COPIED, LIMITED, leftThisMonth, OPENED, openDesk, recordDeskEvent } from "@/lib/desk/store"
+import { COPIED, finishAsk, LIMITED, leftThisMonth, OPENED, openDesk, recordDeskEvent, startAsk } from "@/lib/desk/store"
 import { explainTransaction, lookup, pulse } from "@/lib/desk/lookup"
 import { answerEvent, eventFor } from "@/lib/desk/outcome"
 import { clientIp, rateLimit } from "@/lib/rate-limit"
@@ -21,6 +21,8 @@ export const maxDuration = 60
  * lookups a month. Our own example doesn't use one up.
  */
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/
+
+const PAUSED = "This page has been used far more than usual this month, so it's paused. Email team@txid.support and we'll switch it back on."
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -60,10 +62,11 @@ export async function POST(request: Request, { params }: { params: { link: strin
     const began = Date.now()
     if (typeof body?.explain === "string") {
       if (!HASH_RE.test(body.explain) || typeof body.chain !== "string" || !desk.chains.includes(body.chain)) return json({ error: "That transaction can't be looked up here." }, 400)
-      if ((await leftThisMonth(desk, operator, "details")) === 0) return json({ error: "That's as many transactions as this page can open this month. It starts again on the 1st." }, 429)
+      const asked = await startAsk(desk, operator, "detail")
+      if (asked.over) return json({ error: PAUSED }, 429)
       const answer = await explainTransaction(body.explain, { chains: [body.chain], contracts: desk.contracts })
       // Not a lookup of its own: it is the second half of the wallet already counted.
-      await recordDeskEvent(desk, operator, answerEvent("detail", answer), Date.now() - began)
+      await finishAsk(asked, desk, operator, answerEvent("detail", answer), Date.now() - began)
       return json({ answer })
     }
 
@@ -74,9 +77,11 @@ export async function POST(request: Request, { params }: { params: { link: strin
       await recordDeskEvent(desk, operator, LIMITED)
       return json({ left })
     }
+    const asked = await startAsk(desk, operator, example ? "example" : "transaction")
+    if (asked.over) return json({ error: PAUSED }, 429)
     const result = await lookup(body.look, desk)
     const event = eventFor(result)
-    if (event) await recordDeskEvent(desk, operator, example ? { ...event, kind: "example" } : event, Date.now() - began)
+    await finishAsk(asked, desk, operator, event && example ? { ...event, kind: "example" } : event, Date.now() - began)
     const charged = event !== null && !example && event.outcome !== "unanswered"
     return json({ result, left: left === null ? null : left - (charged ? 1 : 0) })
   } catch (err) {
