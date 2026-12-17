@@ -151,7 +151,7 @@ describe("lookup of a wallet", () => {
     const r = await lookup(WALLET, { ...desk, chains: ["0xa86a"] })
     if (r.kind !== "wallet") throw new Error(r.kind)
     expect(r.networks[0]).toMatchObject({ status: "read", checked: 2, failed: 1, complete: false })
-    expect(r.networks[0]!.txs.map(t => [t.failed, t.action, t.contractName])).toEqual([[true, "Contract call", null], [false, "Repay borrow", "Router"]])
+    expect(r.networks[0]!.txs.map(t => [t.failed, t.action, t.contractName])).toEqual([[true, "Contract call", null], [false, "Repay loan", "Router"]])
   })
 
   it("keeps a network that did not answer apart from an empty one", async () => {
@@ -197,7 +197,7 @@ describe("lookup of a contract address", () => {
 
 describe("actionLabel", () => {
   it.each([
-    ["repayBorrow", false, "Repay borrow"], ["claim_rewards", false, "Claim rewards"], ["addLiquidityNATIVE", false, "Add liquidity"], ["swapExactNATIVEForTokens", false, "Swap"], ["exactInputSingle", false, "Swap"], ["decreaseLiquidity", false, "Remove liquidity"],
+    ["repayBorrow", false, "Repay loan"], ["redeemUnderlying", false, "Withdraw"], ["claim_rewards", false, "Claim rewards"], ["addLiquidityNATIVE", false, "Add liquidity"], ["swapExactNATIVEForTokens", false, "Swap"], ["exactInputSingle", false, "Swap"], ["decreaseLiquidity", false, "Remove liquidity"],
     // A lender's word, not an exchange's.
     ["swapBorrowRateMode", false, "Swap borrow rate mode"], ["registerWithAVAXFee", false, "Register with avax fee"],
     [null, true, "Sent AVAX"], [null, false, "Contract call"],

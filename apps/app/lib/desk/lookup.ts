@@ -26,13 +26,14 @@ export function walletUrl(chain: string, address: string): string | null {
   return chain === "aptos" ? `https://explorer.aptoslabs.com/account/${address}?network=mainnet` : getAddressUrl(chain, address)
 }
 
-/** The many names exchanges give to three things a customer does. */
+/** The many names contracts give to a few things customers do. */
 const COMMON: [RegExp, string][] = [
   [/^(swap($|exact|tokens|eth|avax|native|single|multi|all|for)|exact_?(input|output)|unoswap|uniswapv3swap)/i, "Swap"],
   [/^(add|increase)_?liquidity/i, "Add liquidity"], [/^(remove|decrease)_?liquidity/i, "Remove liquidity"],
+  [/^redeemUnderlying$/, "Withdraw"], [/^repayBorrow(Behalf)?$/, "Repay loan"],
 ]
 
-/** "repayBorrow" to "Repay borrow", "claim_rewards" to "Claim rewards". */
+/** "claim_rewards" to "Claim rewards". */
 export function actionLabel(method: string | null, plainTransfer: boolean, chain: string): string {
   const common = COMMON.find(([name]) => name.test(method ?? ""))
   if (common) return common[1]
