@@ -147,6 +147,8 @@ describe("everything else", () => {
     expect(t.title).toBe("Let Main router use any amount of USDC")
     expect(t.reply).toContain("one more transaction to confirm")
     expect(say({ approval: { ...approval, amount: "0", unlimited: false } }).title).toContain("Took away")
+    // A contract many apps share, so a short address would only worry people.
+    expect(say({ approval: { ...approval, spender: "0x000000000022d473030f116ddee9f6b43ac78ba3" } }).title).toBe("Let Permit2 use any amount of USDC")
   })
   it("tells a customer whose bridge is on its way not to send it again", () => {
     expect(say({ signals: ["bridge"], moves: [out(USDC, "5000000")] }).reply).toContain("Please don't send it again")
@@ -181,4 +183,24 @@ describe("what can be put in the team's mouth", () => {
   it("uses no em dashes", () => {
     for (const s of [swap, {}, { signals: ["bridge" as const], moves: [out(AAA, "1" + E18)] }]) expect(JSON.stringify(say(s))).not.toMatch(/[—–]/)
   })
+})
+
+describe("what it was worth, for a line in a list", () => {
+  const prices = new Map([[AAA, 2], [USDC, 1]])
+  it("is what left, once", () => expect(say({ signals: ["supply"], moves: [out(AAA, "5" + E18)] }, { prices }).story.worth).toBe("$10.00"))
+  it("is what arrived when nothing left", () => expect(say({ signals: ["borrow"], moves: [into(USDC, "7000000")] }, { prices }).story.worth).toBe("$7.00"))
+  it("is left out when a price is missing, or the two sides disagree", () => {
+    expect(say({ signals: ["supply"], moves: [out(AAA, "5" + E18)] }).story.worth).toBeNull()
+    expect(say({ ...swap }, { prices }).story.worth).toBeNull()
+    expect(say({}).story.worth).toBeNull()
+  })
+  it("calls collecting what a position earned a claim", () => expect(say({ moves: [into(USDC, "7000000")] }, { method: "collectFees" }).title).toBe("Claimed 7 USDC"))
+})
+
+it("doesn't say nothing moved when the wallet's own coins couldn't be checked", () => {
+  const t = say({ coin: null })
+  expect(t.title).toBe("It went through")
+  expect(t.why).toContain("couldn't check whether any AVAX")
+  expect(t.reply).not.toContain("no tokens moved")
+  expect(say({}).title).toContain("no tokens moved")
 })

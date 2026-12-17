@@ -1,3 +1,4 @@
+import { AVALANCHE, latestOnAvalanche } from "./avalanche-data"
 import { CHAIN_CONFIGS } from "./types"
 import { askNodes, nodesFor } from "./nodes"
 import { RECENT_DAYS, recentSent } from "./recent-sent"
@@ -159,7 +160,7 @@ function inside(input: string): string | null {
 }
 
 /** A better name than the function's own, when the data gives one. */
-const preciseName = (input: string | null | undefined): string | null => (input ? PRECISE.get(selectorOf(input) ?? "") ?? inside(input) : null)
+export const preciseName = (input: string | null | undefined): string | null => (input ? PRECISE.get(selectorOf(input) ?? "") ?? inside(input) : null)
 
 /** What can be said about a call from its data alone. */
 export const describeCall = (input: string | null | undefined): Pick<SentTx, "method" | "selector" | "plainTransfer"> => ({
@@ -217,6 +218,34 @@ async function fromExplorers(address: string, chainId: string): Promise<Attempt>
   return last
 }
 
+/** How much longer to wait for the explorer, which is only wanted for its names. */
+const FOR_NAMES_MS = 500
+
+/**
+ * On Avalanche, its own service has the newest and the explorer has the fuller
+ * record. Both are asked, and joined only where they overlap: two lists with a
+ * hole between them are not one list.
+ */
+async function newestFirst(address: string, chainId: string): Promise<Attempt> {
+  const listed = fromExplorers(address, chainId)
+  if (chainId !== AVALANCHE) return listed
+  const live = await latestOnAvalanche(address)
+  if (!live) return listed
+  const me = address.toLowerCase()
+  const txs: SentTx[] = live.txs.filter(t => t.from?.address?.toLowerCase() === me).map(t => ({
+    ...describeCall(t.method?.methodHash),
+    hash: t.txHash, nonce: Number(t.nonce), blockNumber: t.blockNumber, timestamp: isoFromSeconds(String(t.blockTimestamp)), to: t.to?.address ?? null, failed: t.txStatus === "0",
+    method: preciseName(t.method?.methodHash) ?? methodName(t.method?.methodName), plainTransfer: t.method?.callType === "NATIVE_TRANSFER",
+  }))
+  const older = await Promise.race([listed, new Promise<null>(done => setTimeout(() => done(null), FOR_NAMES_MS))])
+  const seen = new Set(txs.map(t => t.hash))
+  if (older?.kind !== "ok" || !older.txs.some(t => seen.has(t.hash))) return { kind: "ok", complete: live.complete, txs }
+  return {
+    kind: "ok", complete: live.complete || older.complete,
+    txs: [...new Map([...txs, ...older.txs].map(t => [t.hash, t])).values()].sort((a, b) => b.nonce - a.nonce),
+  }
+}
+
 /**
  * A wallet's sent transactions, or a plain statement that they were not read.
  *
@@ -229,7 +258,7 @@ async function fromExplorers(address: string, chainId: string): Promise<Attempt>
 export async function readSentHistory(address: string, chainId: string): Promise<SentHistoryRead> {
   const id = CHAIN_CONFIGS[chainId]?.id
   if (!id) return { kind: "unavailable", reason: "not a network we read" }
-  const [listed, count] = await Promise.all([fromExplorers(address, id), askNodes(nodesFor(id, true), "eth_getTransactionCount", [address, "latest"])])
+  const [listed, count] = await Promise.all([newestFirst(address, id), askNodes(nodesFor(id, true), "eth_getTransactionCount", [address, "latest"])])
   const total = count.answered && typeof count.result === "string" ? Number(count.result) : null
   const reach = (txs: SentTx[], complete: boolean) => { const at = complete ? null : txs.at(-1)?.timestamp; return at ? { since: at } : {} }
   if (listed.kind === "ok" && total !== null && (listed.txs[0]?.nonce ?? -1) + 1 >= total) return { ...listed, ...reach(listed.txs, listed.complete) }

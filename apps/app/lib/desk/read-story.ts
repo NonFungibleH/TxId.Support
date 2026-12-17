@@ -1,8 +1,7 @@
 import { getAptosMoves, getAptosTransactionByHash, normalizeAptosAddress } from "@txid/aptos"
-import { readTxStory, sanitizeChainText, type TxStory } from "@txid/blockchain"
+import { readTxStories, readTxStory, sanitizeChainText, type TxStory } from "@txid/blockchain"
 
-/** `method` is set when the network itself names the function that was called. */
-export type Story = TxStory & { method?: string }
+export type Story = TxStory
 
 const APT = new Set(["0x1::aptos_coin::AptosCoin", normalizeAptosAddress("0xa")])
 
@@ -27,9 +26,17 @@ async function readAptos(hash: string): Promise<Story | null> {
     tokens: Object.fromEntries(Object.entries(read.tokens).map(([k, v]) => [k, { symbol: sanitizeChainText(v.symbol, 24) || null, decimals: v.decimals }])),
     wrapped: null, signals: [], swaps: [], approval: null, quiet: { kind: "none" },
     // "swap::entry" says what it does in the module's name, not the function's.
+    ...(tx.success ? {} : { failed: true as const }),
     ...(fn ? { method: /^(entry|run|execute|main)$/i.test(fn) ? `${name}_${fn}` : fn } : {}),
   }
 }
 
 /** What it did, on any network. Null when it couldn't be read. */
 export const readStory = (hash: string, chain: string): Promise<Story | null> => (chain === "aptos" ? readAptos(hash) : readTxStory(hash, chain))
+
+/** The same for a list. One that couldn't be read is left out. */
+export async function readStories(hashes: string[], chain: string, coins: "skip" | "read"): Promise<Map<string, Story>> {
+  if (chain !== "aptos") return readTxStories(hashes, chain, coins)
+  const read = await Promise.all(hashes.map(h => readAptos(h).catch(() => null)))
+  return new Map(hashes.flatMap((h, i) => (read[i] ? [[h, read[i]!] as const] : [])))
+}

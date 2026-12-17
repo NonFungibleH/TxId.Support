@@ -15,11 +15,12 @@ const addressKind = vi.fn<(address: string, chain: string) => Promise<string>>()
 vi.mock("@txid/blockchain", async orig => ({ ...(await orig<object>()), readSentHistory: (...a: unknown[]) => readSentHistory(...a), addressKind: (a: string, c: string) => addressKind(a, c) }))
 
 const readStory = vi.fn()
-vi.mock("@/lib/desk/read-story", () => ({ readStory: (...a: unknown[]) => readStory(...a) }))
+const readStories = vi.fn()
+vi.mock("@/lib/desk/read-story", () => ({ readStory: (...a: unknown[]) => readStory(...a), readStories: (...a: unknown[]) => readStories(...a) }))
 const pricesAt = vi.fn<(...a: unknown[]) => Promise<Map<string, number>>>(async () => new Map())
 vi.mock("@/lib/desk/prices", () => ({ pricesAt: (...a: unknown[]) => pricesAt(...a) }))
 
-const { lookup, explainTransaction, actionLabel } = await import("@/lib/desk/lookup")
+const { lookup, explainTransaction, tellAll, actionLabel } = await import("@/lib/desk/lookup")
 
 const desk = {
   id: "d", name: "Example", link: "x", website: null, example: null, enabled: true,
@@ -135,6 +136,35 @@ describe("what a transaction did", () => {
     expect(a.title).not.toContain("no tokens moved")
     expect(a.story?.facts.length).toBeGreaterThan(2)
   })
+  it("names a failed bundle by what it was for", async () => {
+    onChain["0xa86a"] = { ...reverted("0xa86a"), method: "multicall" } as ResolveInput
+    readStory.mockResolvedValue(story({ moves: [], signals: [], method: "increaseLiquidity" }))
+    expect((await explainTransaction(H, one)).action).toBe("Add liquidity")
+  })
+
+  const H2 = "0x" + "a".repeat(64), H3 = "0x" + "b".repeat(64)
+  it("is told for a whole list, leaving out what couldn't be read", async () => {
+    readStories.mockResolvedValue(new Map([[H, story()], [H2, story({ signals: [], moves: [], method: undefined })]]))
+    const r = await tellAll([{ hash: H }, { hash: H2, method: "vote" }, { hash: H3 }], "0xa86a", one)
+    expect(r.map(a => [a.hash, a.outcome, a.title])).toEqual([[H, "succeeded", "Deposited 5 USDC"], [H2, "succeeded", "The vote went through"]])
+    expect(r[0]!.reply).toContain("You deposited 5 USDC")
+    expect(resolveByHash).not.toHaveBeenCalled()
+  })
+  it("never calls a refusal a success in a list either, and leaves an ordinary failure to be explained properly", async () => {
+    readStories.mockResolvedValue(new Map([[H, story({ innerFailed: true })], [H2, story({ failed: true, moves: [] })]]))
+    expect(await tellAll([{ hash: H }, { hash: H2 }], "0xa86a", one)).toMatchObject([{ hash: H, outcome: "failed", quiet: true }])
+  })
+
+  it("waits for the customer's own coins rather than leave them out, except for a vote", async () => {
+    const unsure = { coin: null, unsure: true, moves: [], signals: [] }
+    readStories.mockResolvedValue(new Map([[H, story(unsure)], [H2, story(unsure)]]))
+    expect((await tellAll([{ hash: H }, { hash: H2, method: "vote" }], "0xa86a", one)).map(a => a.hash)).toEqual([H2])
+    expect(readStories).toHaveBeenLastCalledWith([H, H2], "0xa86a", "skip")
+    const all = await tellAll([{ hash: H }], "0xa86a", one, true)
+    expect(readStories).toHaveBeenLastCalledWith([H], "0xa86a", "read")
+    expect(all[0]!.story!.note).toContain("couldn't check")
+  })
+
   // The price service is another company's. It may know the token and the time, and nothing else.
   it("never tells the price service whose transaction it is", async () => {
     readStory.mockResolvedValue(story())

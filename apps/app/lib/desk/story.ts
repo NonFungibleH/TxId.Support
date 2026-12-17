@@ -78,7 +78,7 @@ function fromMethod(method: string | null): Signal | "claim" | null {
   const m = (method ?? "").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase()
   if (/(^|_)(add|increase)_liquidity/.test(m)) return "add"
   if (/(^|_)(remove|decrease)_liquidity/.test(m)) return "remove"
-  if (/(^|_)(claim|harvest|get_reward)/.test(m)) return "claim"
+  if (/(^|_)(claim|harvest|get_reward|collect_fees)/.test(m)) return "claim"
   if (/swap|(^|_)exact_(input|output)|(^|_)trade(_|$)/.test(m)) return "swap"
   if (/^borrow/.test(m)) return "borrow"
   if (/^repay/.test(m)) return "repay"
@@ -109,8 +109,14 @@ const LENDING: readonly Signal[] = ["supply", "withdraw", "borrow", "repay"]
 const NAMES_IN: readonly Kind[] = ["withdraw", "remove", "borrow", "claim"]
 const NAMES_OUT: readonly Kind[] = ["add", "repay", "ask"]
 
+/** Contracts many apps share, at the same address on nearly every network. Names from their verified source. */
+const WELL_KNOWN: Record<string, string> = {
+  "0x000000000022d473030f116ddee9f6b43ac78ba3": "Permit2",
+  "0x0000000000001ff3684f28c67538d4d072c22734": "0x AllowanceHolder",
+}
+
 /** The ones that move nothing, and were never meant to. `on` is the contract's name on the protocol's own list. */
-function setting(s: TxStory, method: string | null, on: string | null): Kind | null {
+export function setting(s: TxStory, method: string | null, on: string | null): Kind | null {
   if (s.signals.includes("collateral_on")) return "collateral"
   if (s.signals.includes("collateral_off")) return "uncollateral"
   if (/^(vote|submitVotes|castVote)/.test(method ?? "")) return "vote"
@@ -198,7 +204,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
   const sent = out.map(h => amount(h, agree)), received = into.map(h => amount(h, agree))
 
   const A = join(sent.map(x => x.text)), B = join(received.map(x => x.text))
-  const spender = s.approval ? ctx.nameOf(s.approval.spender) ?? shortAddress(s.approval.spender) : ""
+  const spender = s.approval ? ctx.nameOf(s.approval.spender) ?? WELL_KNOWN[s.approval.spender.toLowerCase()] ?? shortAddress(s.approval.spender) : ""
   const approved = s.approval ? `${s.approval.unlimited ? "any amount of" : "up to"} ${s.approval.unlimited ? label(s.approval.token) : amount({ token: s.approval.token, raw: BigInt(s.approval.amount) }, false).text}` : ""
   const last = s.moves.find(m => m.from === s.person && m.token === out[0]?.token)?.to ?? (out[0]?.token === COIN ? s.to : null)
 
@@ -222,7 +228,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
     unvote: ["The votes were cleared", "Clearing votes doesn't move any tokens."],
     collateral: ["Collateral was turned on", "What they had deposited now backs their borrowing. No tokens move when this is switched on."],
     uncollateral: ["Collateral was turned off", "Something they had deposited no longer backs their borrowing. No tokens move when this is switched off."],
-    none: ["It went through, but no tokens moved in or out of the wallet", "The contract ran without an error. If the customer was expecting tokens, this isn't the transaction that moved them."],
+    none: s.coin === null ? ["It went through", `The contract ran without an error. We couldn't check whether any ${coin} moved in or out of the wallet.`] : ["It went through, but no tokens moved in or out of the wallet", "The contract ran without an error. If the customer was expecting tokens, this isn't the transaction that moved them."],
     others: ["It went through, but the tokens moved between other wallets", "The account that sent this didn't gain or lose any tokens. Some apps send transactions for their customers, so look for your customer's wallet under Every token movement."],
     other: [A && B ? `Sent ${A} and received ${B}` : A ? `Sent ${A}` : `Received ${B}`, "It completed without an error."],
   }
@@ -238,7 +244,7 @@ export function tell(s: TxStory, ctx: Context): Telling {
     const link = ctx.url ? `\n\n${ctx.url}` : ""
     const when = s.at ? ` on ${inUtc(s.at)}` : ""
     const plain = `Good news: that transaction went through.${link}`
-    if (unknown || kind === "others") return plain
+    if (unknown || kind === "others" || (kind === "none" && s.coin === null)) return plain
     const done: Partial<Record<Kind, string>> = {
       vote: "your vote went through. Voting doesn't move any tokens, so your balance stays the same.",
       unvote: "your votes were cleared. That doesn't move any tokens, so your balance stays the same.",
@@ -312,13 +318,19 @@ export function tell(s: TxStory, ctx: Context): Telling {
 
     const mine = s.moves.filter(m => m.from === s.person || m.to === s.person)
     const shown = s.moves.length <= MOVES_SHOWN ? s.moves : [...mine, ...s.moves.filter(m => !mine.includes(m))].slice(0, MOVES_SHOWN)
-    const unsure = !unknown && s.coin === null && (s.unwrapped || s.value !== "0")
+    const unsure = !unknown && s.coin === null && (!!s.unsure || s.unwrapped || s.value !== "0") && !setting(s, ctx.method, s.to ? ctx.nameOf(s.to) : null)
     return {
-      at: s.at, block: `${s.chain === "aptos" ? "Version" : "Block"} ${commas(s.block)}`, sent, received, facts,
+      at: s.at, block: `${s.chain === "aptos" ? "Version" : "Block"} ${commas(s.block)}`, sent, received, worth: worthOf(), facts,
       moves: shown.map(m => ({ amount: amount({ token: m.token, raw: BigInt(m.amount), ...(m.id ? { id: m.id } : {}) }, false), from: party(m.from), to: party(m.to) })),
       more: s.moves.length - shown.length,
       note: unsure ? `We couldn't check whether any ${coin} came back to the wallet, so look at the transaction before you reply about amounts.` : null,
     }
+  }
+
+  /** One side only: adding what left to what arrived would count the same money twice. */
+  function worthOf(): string | null {
+    const side = !agree ? null : out.length ? a : into.length ? b : null
+    return side ? dollars(side) : null
   }
 
   function perOne(x: Held, y: Held): string | null {

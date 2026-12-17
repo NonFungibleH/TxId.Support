@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { lastTen } from "@/lib/desk/recent"
+import { lastTen, withTold } from "@/lib/desk/recent"
 import type { DeskNetwork, DeskTx } from "@/lib/desk/types"
 
 const at = (minute: number) => new Date(Date.parse("2026-12-17T10:00:00Z") + minute * 60_000).toISOString()
@@ -30,4 +30,12 @@ describe("the last ten with the protocol", () => {
   })
   it("never passes off one with no date as the newest", () => expect(hashes(lastTen([net([tx("undated", null), tx("a", 1)])], true).ours)).toEqual(["a", "undated"]))
   it("is simply their last ten when we hold no contract list to go by", () => expect(lastTen([net(many(12, { contractName: null }))], false).ours).toHaveLength(10))
+})
+
+// A closer look can find that a "success" was refused. The heading counts those too.
+it("counts a refusal found on a closer look", () => {
+  const t = { hash: "0x1", chain: "0xa86a", at: null, action: "Repay loan", contractName: "Pool", failed: false, url: null }
+  const n = [{ chain: "0xa86a", name: "Avalanche", status: "read" as const, checked: 2, failed: 0, complete: true, txs: [t, { ...t, hash: "0x2" }] }]
+  const told = { "0x1": { outcome: "failed", quiet: true }, "0x2": { outcome: "succeeded" } } as never
+  expect(withTold(n, told)[0]!.txs.map(x => [x.failed, x.quiet])).toEqual([[true, true], [false, undefined]])
 })

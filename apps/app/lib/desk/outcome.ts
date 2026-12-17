@@ -14,6 +14,11 @@ export function answerEvent(kind: "transaction" | "detail", a: DeskAnswer): Desk
   }
 }
 
+/** A list of them, told together: one row, since it is one request and the team asked one thing. */
+export const toldEvent = (answers: DeskAnswer[], chain: string): DeskEvent => ({
+  kind: "detail", outcome: answers.length ? "explained" : "unanswered", result: answers.length ? "worked" : "silent", chain, code: null,
+})
+
 /** What a lookup counts as. Null for a mistyped paste, which is not a use. */
 export function eventFor(r: DeskLookup): DeskEvent | null {
   if (r.kind === "invalid") return null

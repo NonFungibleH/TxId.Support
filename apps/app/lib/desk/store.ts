@@ -130,7 +130,8 @@ export async function leftThisMonth(desk: Desk, operator: boolean): Promise<numb
   }
 }
 
-export interface Ask { id: number | null; over: boolean }
+/** `left` is as for `leftThisMonth`. */
+export interface Ask { id: number | null; over: boolean; left: number | null }
 
 /**
  * Write down that a network is about to be asked, then see whether the page is
@@ -139,26 +140,27 @@ export interface Ask { id: number | null; over: boolean }
  * never charged to the team, and without this it would have had no limit at all.
  */
 export async function startAsk(desk: Desk, operator: boolean, kind: "transaction" | "detail" | "example"): Promise<Ask> {
-  if (desk.id === "demo") return { id: null, over: false }
+  if (desk.id === "demo") return { id: null, over: false, left: null }
   try {
     const { data, error } = await deskDb().from("support_desk_events").insert({ desk_id: desk.id, by_operator: operator, kind, outcome: "unanswered" }).select("id").single()
-    if (error) { log.error("desk.record_failed", undefined, { code: error.code, reason: error.message }); return { id: null, over: false } }
+    if (error) { log.error("desk.record_failed", undefined, { code: error.code, reason: error.message }); return { id: null, over: false, left: await leftThisMonth(desk, operator) } }
     const id = data.id as number
-    if (operator) return { id, over: false }
-    const { count } = await deskDb().from("support_desk_events").select("id", { count: "exact", head: true })
-      .eq("desk_id", desk.id).eq("by_operator", false).gte("created_at", monthStart()).in("kind", ASKS)
-    if (typeof count !== "number" || count <= desk.monthlyLimit * ASKS_PER_LOOKUP) return { id, over: false }
+    if (operator) return { id, over: false, left: null }
+    // The row just written is "unanswered", so it isn't counted as a lookup yet.
+    const [left, { count }] = await Promise.all([leftThisMonth(desk, operator), deskDb().from("support_desk_events").select("id", { count: "exact", head: true })
+      .eq("desk_id", desk.id).eq("by_operator", false).gte("created_at", monthStart()).in("kind", ASKS)])
+    if (typeof count !== "number" || count <= desk.monthlyLimit * ASKS_PER_LOOKUP) return { id, over: false, left }
     log.warn("desk.ceiling_reached", { desk: desk.name })
-    await finishAsk({ id, over: true }, desk, operator, LIMITED)
-    return { id, over: true }
+    await finishAsk({ id }, desk, operator, LIMITED)
+    return { id, over: true, left }
   } catch (err) {
     log.error("desk.record_failed", err)
-    return { id: null, over: false }
+    return { id: null, over: false, left: null }
   }
 }
 
 /** Say what came of it. Null for a mistyped paste, which asked nothing and is forgotten. */
-export async function finishAsk(ask: Ask, desk: Desk, operator: boolean, e: DeskEvent | null, tookMs?: number): Promise<void> {
+export async function finishAsk(ask: Pick<Ask, "id">, desk: Desk, operator: boolean, e: DeskEvent | null, tookMs?: number): Promise<void> {
   if (ask.id === null) return e ? recordDeskEvent(desk, operator, e, tookMs) : undefined
   try {
     const events = deskDb().from("support_desk_events")

@@ -8,8 +8,8 @@ import { parseQuery } from "./query"
 import { pricesAt } from "./prices"
 import { explainInner, explainQuiet } from "./quiet"
 import { LAST } from "./recent"
-import { readStory } from "./read-story"
-import { tell } from "./story"
+import { readStories, readStory, type Story } from "./read-story"
+import { setting, tell } from "./story"
 import type { Desk, DeskAnswer, DeskContractCheck, DeskLookup, DeskNetwork, DeskPulse, DeskTx } from "./types"
 
 /** Enough to find the one the customer means, few enough to read. */
@@ -94,25 +94,52 @@ function toAnswer(r: Resolution, hash: string): DeskAnswer {
  * kinds of "success" that weren't: a contract that refused without failing,
  * and a smart wallet whose action failed inside someone else's transaction.
  */
-async function withStory(answer: DeskAnswer, r: Resolution, desk: Pick<Desk, "contracts">): Promise<DeskAnswer> {
+async function withStory(answer: DeskAnswer, r: Resolution, desk: Pick<Desk, "contracts">, reading?: Promise<Story | null> | null): Promise<DeskAnswer> {
   const chain = answer.chain
   if (!chain || (answer.outcome !== "succeeded" && answer.outcome !== "failed")) return answer
-  const s = await readStory(answer.hash, chain).catch(() => null)
+  const s = (await reading) ?? (await readStory(answer.hash, chain).catch(() => null))
   if (!s) {
     return answer.outcome === "succeeded" ? { ...answer, why: "It completed without an error. We couldn't load the details of what moved, so try again in a minute." } : answer
   }
+  return withFacts(answer, s, methodOf(r), chain, desk)
+}
+
+async function withFacts(answer: DeskAnswer, s: Story, called: string | null, chain: string, desk: Pick<Desk, "contracts">): Promise<DeskAnswer> {
+  const method = s.method ?? called
   const mine = s.moves.filter(m => m.from === s.person || m.to === s.person).map(m => m.token)
   const prices = await pricesAt(chain, [...new Set(["coin", ...mine])], s.at)
   const told = tell(s, {
-    method: s.method ?? methodOf(r), prices, url: answer.url,
+    method, prices, url: answer.url,
     nameOf: a => labelled(desk, chain, a), addressUrl: a => walletUrl(chain, a),
     tokenUrl: a => (chain === "aptos" ? aptosTokenUrl(a) : getTokenUrl(chain, a)),
   })
   const { story } = told
-  if (answer.outcome === "failed") return { ...answer, story }
-  if (s.quiet.kind === "refused") return { ...answer, ...explainQuiet(s.quiet, methodOf(r), answer.url), outcome: "failed", quiet: true, story }
+  if (answer.outcome === "failed") return { ...answer, ...(s.method ? { action: actionLabel(s.method, false, chain) } : {}), story }
+  if (s.quiet.kind === "refused") return { ...answer, ...explainQuiet(s.quiet, method, answer.url), outcome: "failed", quiet: true, story }
   if (s.innerFailed) return { ...answer, ...explainInner(answer.url), outcome: "failed", quiet: true, story }
   return { ...answer, action: told.action ?? answer.action, title: told.title, why: told.why, reply: told.reply, story }
+}
+
+/**
+ * What each transaction in a list did, for the ones the network marked as a
+ * success. The reason for a failure takes a replay, so those are left for
+ * `explainTransaction`, and so is anything that couldn't be read.
+ *
+ * The first time round is quick, and leaves out any where the wallet's own coins
+ * might have moved as well. `patient` reads those too. Half an answer is never
+ * shown in between: a wrong amount that corrects itself is still a wrong amount.
+ */
+export async function tellAll(txs: { hash: string; method?: string }[], chain: string, desk: Pick<Desk, "contracts">, patient = false): Promise<DeskAnswer[]> {
+  const stories = await readStories(txs.map(t => t.hash), chain, patient ? "read" : "skip")
+  const told = await Promise.all(txs.map(async ({ hash, method }) => {
+    const s = stories.get(hash)
+    if (!s || s.failed) return null
+    const still = s.moves.length === 0 && s.value === "0" && setting(s, s.method ?? method ?? null, labelled(desk, chain, s.to)) !== null
+    if (s.unsure && !patient && !still) return null
+    const base: DeskAnswer = { hash, chain, chainName: deskChain(chain)?.name ?? null, action: null, outcome: "succeeded", title: "", why: "", code: null, technical: null, url: txUrl(chain, hash), fix: null, reply: null }
+    return withFacts(base, s, method ?? null, chain, desk)
+  }))
+  return told.filter((a): a is DeskAnswer => a !== null)
 }
 
 const aptosTokenUrl = (a: string) => `https://explorer.aptoslabs.com/${a.includes("::") ? "coin" : "fungible_asset"}/${a}?network=mainnet`
@@ -123,6 +150,8 @@ const names = (chains: readonly string[]) => join(chains.map(c => deskChain(c)?.
 
 export async function explainTransaction(hash: string, desk: Pick<Desk, "chains" | "contracts">): Promise<DeskAnswer> {
   const opts = { watchedContracts: desk.contracts.map(c => ({ address: c.address, chain: c.chain })) }
+  // With one network there is no doubt where it is, so both reads start at once.
+  const reading = desk.chains.length === 1 ? readStory(hash, desk.chains[0]!).catch(() => null) : null
   // One network at a time rather than one search across all of them: the search
   // answers "not found" even when a network did not reply, and here that would
   // tell a support person a customer's transaction does not exist.
@@ -133,7 +162,7 @@ export async function explainTransaction(hash: string, desk: Pick<Desk, "chains"
     // once the second, because the node has loaded that block by then.
     const r = reasonUnread(found.r) ? await resolveByHash(hash, { ...opts, chain: found.chain, thorough: true }) : found.r
     const best = { ...(r.status === "failed" ? r : found.r), chain: found.r.chain ?? found.chain }
-    return withStory(toAnswer(best, hash), best, desk)
+    return withStory(toAnswer(best, hash), best, desk, best.chain === desk.chains[0] ? reading : null)
   }
 
   // NOT_SEEN is also "indeterminate" to the resolver, but it IS an answer.
@@ -201,7 +230,7 @@ async function readNetwork(address: string, chain: string, desk: Pick<Desk, "con
         const [module, , fn] = (t.functionId ?? "").split("::")
         const when = Date.parse(t.timestamp)
         return {
-          hash: t.hash, chain, at: Number.isFinite(when) ? new Date(when).toISOString() : null,
+          hash: t.hash, chain, at: Number.isFinite(when) ? new Date(when).toISOString() : null, ...(fn ? { method: fn } : {}),
           action: actionLabel(fn ?? null, false, chain), contractName: labelled(desk, chain, module ?? null),
           failed: !t.success, url: txUrl(chain, t.hash),
         }
@@ -219,7 +248,7 @@ async function readNetwork(address: string, chain: string, desk: Pick<Desk, "con
     all = h.txs.map(t => {
       const refused = quiet.get(t.hash)?.kind === "refused"
       return {
-        hash: t.hash, chain, at: t.timestamp, action: actionLabel(t.method, t.plainTransfer, chain),
+        hash: t.hash, chain, at: t.timestamp, ...(t.method ? { method: t.method } : {}), action: actionLabel(t.method, t.plainTransfer, chain),
         contractName: labelled(desk, chain, t.to), failed: t.failed || refused, ...(refused ? { quiet: true as const } : {}), url: txUrl(chain, t.hash),
       }
     })
