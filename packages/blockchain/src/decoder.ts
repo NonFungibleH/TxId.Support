@@ -52,12 +52,13 @@ async function fetchRevertHex(
   input: string,
   blockNumber: string,
   rpcUrl: string,
+  { gas, after = false }: { gas?: number; after?: boolean } = {},
 ): Promise<RevertProbe> {
   try {
     // Replay against the state at the START of the transaction's block, which is
     // the end of the previous one. eth_call at block N runs against the state
     // AFTER every transaction in N, including the ones that came after ours.
-    const blockHex = "0x" + Math.max(0, parseInt(blockNumber, 10) - 1).toString(16)
+    const blockHex = "0x" + Math.max(0, parseInt(blockNumber, 10) - (after ? 0 : 1)).toString(16)
     const valueHex = "0x" + BigInt(value || "0").toString(16)
     const res = await fetch(rpcUrl, {
       method: "POST",
@@ -65,7 +66,7 @@ async function fetchRevertHex(
       body: JSON.stringify({
         jsonrpc: "2.0",
         method: "eth_call",
-        params: [{ from, to, value: valueHex, data: input || "0x" }, blockHex],
+        params: [{ from, to, value: valueHex, data: input || "0x", ...(gas ? { gas: "0x" + gas.toString(16) } : {}) }, blockHex],
         id: 1,
       }),
       signal: AbortSignal.timeout(6000),
@@ -108,6 +109,24 @@ async function lookup4Byte(selector: string): Promise<string | null> {
   }
 }
 
+/** The same question to Sourcify's dictionary, which knows names 4byte doesn't. */
+async function lookupSourcify(selector: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://api.4byte.sourcify.dev/signature-database/v1/lookup?function=0x${selector}`, { signal: AbortSignal.timeout(3000) })
+    if (!res.ok) return null
+    const data = (await res.json()) as { result?: { function?: Record<string, { name?: string }[] | null> } }
+    const sig = data.result?.function?.[`0x${selector}`]?.[0]?.name
+    return sig ? sanitizeChainText(sig, 120) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Seen only AFTER the block, these may describe what the customer did next
+ * (moved the tokens, took the approval back) and not why this one failed.
+ */
+const MAYBE_LATER = /balance|allowance|transfer_?from|^STF\b|nonce/i
 type AbiErrorEntry = { name: string; inputs: Array<{ name: string; type: string }> }
 type RawAbiEntry = { type: string; name?: string; inputs?: Array<{ name: string; type: string }> }
 
@@ -262,11 +281,15 @@ export async function decodeTxRevert(params: {
   }
 
   // Replay via eth_call to get the encoded revert reason
-  let probe: RevertProbe = { ran: false, note: "no node asked" }
-  for (const url of thorough ? pastNodesFor(chainId) : nodesFor(chainId)) {
-    probe = await fetchRevertHex(from, to, value, input, blockNumber, url)
-    if (probe.ran) break
+  const replay = async (how: { gas?: number; after?: boolean } = {}): Promise<RevertProbe> => {
+    let got: RevertProbe = { ran: false, note: "no node asked" }
+    for (const url of thorough ? pastNodesFor(chainId) : nodesFor(chainId)) {
+      got = await fetchRevertHex(from, to, value, input, blockNumber, url, how)
+      if (got.ran) break
+    }
+    return got
   }
+  let probe = await replay()
 
   if (!probe.ran) {
     return {
@@ -278,16 +301,48 @@ export async function decodeTxRevert(params: {
     }
   }
 
+  const changed: DecodedRevert = {
+    cause: "state_dependent",
+    reason:
+      "The transaction failed on-chain, but replaying it against the state just before its block succeeds. The failure depended on something that changed in the same block: most often another trade moving the price past the slippage limit, or a competing transaction taking the liquidity or position first.",
+    gasInfo,
+  }
+  let afterwards = false
   if (!probe.reverted) {
-    return {
-      cause: "state_dependent",
-      reason:
-        "The transaction failed on-chain, but replaying it against the state just before its block succeeds. The failure depended on something that changed in the same block: most often another trade moving the price past the slippage limit, or a competing transaction taking the liquidity or position first.",
-      gasInfo,
+    if (!thorough) return changed
+    // The replay had no gas limit. One that ran out of gas inside a call leaves
+    // some unspent, so it isn't caught above, and it succeeds here too.
+    if (gasLimitN > 0) {
+      const limited = await replay({ gas: gasLimitN })
+      if (limited.ran && limited.reverted) {
+        return {
+          cause: "out_of_gas",
+          reason: `Out of gas part-way through: ${gasUsedN.toLocaleString()} of ${gasLimitN.toLocaleString()} units were used (${percentUsed}%), and the step it had reached needed more than was left. The same call succeeds with a higher gas limit.`,
+          gasInfo,
+        }
+      }
     }
+    // It did depend on the block. The same call against the state just after it
+    // usually fails with the contract's own words for what had changed.
+    const later = await replay({ after: true })
+    if (!later.ran || !later.reverted) return changed
+    probe = later
+    afterwards = true
   }
 
-  const revertHex = probe.hex
+  const named = await nameRevert(probe.hex, { to, chainId, gasInfo, preloadedAbi, thorough })
+  if (!afterwards) return named
+  const told = named.cause === "custom_error" || named.cause === "revert_reason"
+  return told && !MAYBE_LATER.test(named.reason) ? named : changed
+}
+
+/** Turn revert data into the contract's own words for it. */
+async function nameRevert(
+  revertHex: string | null,
+  { to, chainId, gasInfo, preloadedAbi, thorough }: {
+    to: string; chainId: string; gasInfo: DecodedRevert["gasInfo"]; preloadedAbi: string | undefined; thorough: boolean | undefined
+  },
+): Promise<DecodedRevert> {
   if (!revertHex || revertHex === "0x" || revertHex.length < 10) {
     return { cause: "unknown_revert", reason: "The smart contract reverted but did not return a specific error message.", gasInfo }
   }
@@ -327,7 +382,7 @@ export async function decodeTxRevert(params: {
   // authority on its own errors.
   const preloadedErrors: AbiErrorLookup | null = preloadedAbi ? { kind: "ok", errors: parseAbiErrors(preloadedAbi) } : null
   const [sig4byte, abiLookup] = await Promise.all([
-    lookup4Byte(selector),
+    lookup4Byte(selector).then(sig => sig ?? (thorough ? lookupSourcify(selector) : null)),
     preloadedErrors ?? fetchContractErrors(to, chainId),
   ])
 

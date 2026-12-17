@@ -90,3 +90,17 @@ export function explainQuiet(r: Refused, method: string | null, url: string | nu
     technical: `Failure(${r.codes.join(", ")}): the contract returned an error without reverting.`,
   }
 }
+
+/**
+ * A smart wallet's action that failed inside a transaction somebody else sent.
+ * The explorer shows the outer one, which worked.
+ */
+export function explainInner(url: string | null) {
+  return {
+    code: "TXID-5008",
+    title: "It shows as successful, but the customer's action inside it failed",
+    why: "The customer uses a smart wallet, so another account sent this for them. That part worked, and what they asked for was refused.",
+    reply: `The explorer shows that transaction as successful, but the action inside it didn't go through. We're checking the exact reason and will come back to you. Please don't retry until then.${url ? `\n\n${url}` : ""}`,
+    technical: "The smart wallet reported that its own call failed.",
+  }
+}

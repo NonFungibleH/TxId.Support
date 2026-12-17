@@ -45,6 +45,16 @@ describe("error names read off real failures, 2026-12-16", () => {
     ["ERC20InsufficientBalance(address,uint256,uint256)", "TXID-2005"], ["TRANSFER_AMOUNT_EXCEEDS_BALANCE", "TXID-2005"],
   ])("%s", (text, want) => expect(code(text)).toBe(want))
 
+  it.each([
+    ["ReturnAmountIsNotEnough(uint256,uint256)", "TXID-5001"], ["InsufficientOutput(uint256,uint256)", "TXID-5001"], ["INSUFFICIENT_OUT", "TXID-5001"],
+    ["WM:RS:INSUFFICIENT_SHARES", "TXID-2005"],
+    ["INSUFFICIENT_A_AMOUNT()", "TXID-5001"], ["INSUFFICIENT_B_AMOUNT()", "TXID-5001"], ["LBRouter__IdSlippageCaught(uint256,uint256,uint256)", "TXID-5001"],
+    ["Slippage()", "TXID-5001"], ["SPL()", "TXID-5001"], ["SPL", "TXID-5001"], ["SAFE_TRANSFER_FAILED()", "TXID-4002"], ["NOT_AUTHORIZED(address)", "TXID-4003"],
+    ["CErc20Delegator:fallback: cannot send value to fallback", "TXID-5011"],
+    // "spl" inside a longer word is not the price limit.
+    ["SplitNotAllowed()", "TXID-5008"],
+  ])("%s, 2026-12-17", (text, want) => expect(code(text)).toBe(want))
+
   it("reads a bare number only under the function names whose numbers we know", () => {
     expect(code("36", "borrow(address,uint256,uint256,uint16,address)")).toBe("TXID-5012")
     expect(code("50", "borrow(address,uint256,uint256,uint16,address)")).toBe("TXID-5010")

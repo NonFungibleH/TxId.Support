@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getTransactionByHash } from "./wallet"
-import { nodesFor } from "./nodes"
+import { askNodes, nodesFor } from "./nodes"
 import { LookupUnavailableError } from "./errors"
 
 /**
@@ -98,5 +98,29 @@ describe("a mined transaction whose receipt is missing", () => {
   it("is not the same as one still waiting", async () => {
     nodes((_f, m) => (m === "eth_getTransactionByHash" ? { result: { ...tx, blockNumber: null } } : { result: null }))
     expect(await getTransactionByHash(H, "0x82")).toBeNull()
+  })
+})
+
+describe("when every node is busy", () => {
+  it("waits a moment and goes round once more, on a support page", async () => {
+    let n = 0
+    const urls = nodesFor("0xa86a", true)
+    vi.stubGlobal("fetch", async () => (++n <= urls.length ? new Response("", { status: 429 }) : new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x1" }))))
+    expect(await askNodes(urls, "eth_chainId", [])).toEqual({ answered: true, result: "0x1" })
+  })
+
+  it("does not wait for nodes that are down rather than busy", async () => {
+    let n = 0
+    const urls = nodesFor("0xa86a", true)
+    vi.stubGlobal("fetch", async () => { n++; return new Response("", { status: 503 }) })
+    expect(await askNodes(urls, "eth_chainId", [])).toEqual({ answered: false })
+    expect(n).toBe(urls.length)
+  })
+
+  it("asks a single node once, as it always has", async () => {
+    let n = 0
+    vi.stubGlobal("fetch", async () => { n++; return new Response("", { status: 429 }) })
+    expect(await askNodes(nodesFor("0xa86a"), "eth_chainId", [])).toEqual({ answered: false })
+    expect(n).toBe(1)
   })
 })

@@ -14,17 +14,22 @@ const readSentHistory = vi.fn()
 const addressKind = vi.fn<(address: string, chain: string) => Promise<string>>()
 vi.mock("@txid/blockchain", async orig => ({ ...(await orig<object>()), readSentHistory: (...a: unknown[]) => readSentHistory(...a), addressKind: (a: string, c: string) => addressKind(a, c) }))
 
+const readStory = vi.fn()
+vi.mock("@/lib/desk/read-story", () => ({ readStory: (...a: unknown[]) => readStory(...a) }))
+const pricesAt = vi.fn<(...a: unknown[]) => Promise<Map<string, number>>>(async () => new Map())
+vi.mock("@/lib/desk/prices", () => ({ pricesAt: (...a: unknown[]) => pricesAt(...a) }))
+
 const { lookup, explainTransaction, actionLabel } = await import("@/lib/desk/lookup")
 
 const desk = {
   id: "d", name: "Example", link: "x", website: null, example: null, enabled: true,
   chains: ["0xa86a", "0x2105"], contracts: [{ address: ROUTER, chain: "0xa86a", name: "Router" }],
-  logo: null, accent: null, background: null, contractsSource: null, contractsCheckedOn: null,
+  logo: null, contractsSource: null, contractsCheckedOn: null, monthlyLimit: 25,
 }
 const reverted = (chain: string): ResolveInput => ({ hash: H, chain, onchain: "failure", revert: { cause: "revert_reason", reason: "ERC20: transfer amount exceeds balance" } })
 const silent: ResolveInput = { hash: H, pending: { cause: "lookup_failed" } }
 
-beforeEach(() => { onChain = {}; resolveByHash.mockClear(); readSentHistory.mockReset(); addressKind.mockReset(); addressKind.mockResolvedValue("wallet") })
+beforeEach(() => { onChain = {}; resolveByHash.mockClear(); readSentHistory.mockReset(); addressKind.mockReset(); addressKind.mockResolvedValue("wallet"); readStory.mockReset(); readStory.mockResolvedValue(null); pricesAt.mockClear() })
 
 describe("explainTransaction", () => {
   it("explains a failure on one of the protocol's networks", async () => {
@@ -88,7 +93,53 @@ describe("explainTransaction", () => {
 
   it("points out a transaction on a network the protocol is not on", async () => {
     onChain["*"] = reverted("0xa4b1")
-    expect(await explainTransaction(H, desk)).toMatchObject({ otherNetwork: true, chainName: "Arbitrum" })
+    const a = await explainTransaction(H, desk)
+    expect(a).toMatchObject({ otherNetwork: true, chainName: "Arbitrum" })
+    expect(a.reply).toContain("is on Arbitrum, and we were expecting one on Avalanche or Base")
+  })
+})
+
+describe("what a transaction did", () => {
+  const one = { ...desk, chains: ["0xa86a"] }
+  const USDC = "0x" + "5".repeat(40), POOL = "0x" + "6".repeat(40)
+  const story = (o = {}) => ({
+    chain: "0xa86a", block: "5", at: "2026-12-17T10:00:00.000Z", sender: WALLET, to: ROUTER, selector: "0x12345678", value: "0", fee: "1", person: WALLET, relayed: false, innerFailed: false,
+    coin: "0", unwrapped: false, moves: [{ token: USDC, from: WALLET, to: POOL, amount: "5000000" }], tokens: { [USDC]: { symbol: "USDC", decimals: 6 } }, wrapped: null,
+    signals: ["supply"], swaps: [], approval: null, quiet: { kind: "none" }, ...o,
+  })
+  beforeEach(() => { onChain["0xa86a"] = { hash: H, chain: "0xa86a", onchain: "success" } })
+
+  it("is told in place of only saying it went through", async () => {
+    readStory.mockResolvedValue(story())
+    const a = await explainTransaction(H, one)
+    expect(a).toMatchObject({ outcome: "succeeded", action: "Deposit", title: "Deposited 5 USDC" })
+    expect(a.story?.facts.find(f => f.label === "Contract used")).toMatchObject({ text: "Router", ours: true })
+  })
+  it("is never guessed at when it couldn't be read", async () => {
+    const a = await explainTransaction(H, one)
+    expect(a).toMatchObject({ outcome: "succeeded", title: "This transaction went through" })
+    expect(a.why).toContain("couldn't load the details")
+    expect(a.story).toBeUndefined()
+  })
+  it.each([["the contract refused it", { quiet: { kind: "refused", codes: [3, 40, 4], moved: false } }], ["a smart wallet's own action failed", { innerFailed: true }]])("is a failure when %s inside a success", async (_, o) => {
+    readStory.mockResolvedValue(story(o))
+    const a = await explainTransaction(H, one)
+    expect(a).toMatchObject({ outcome: "failed", quiet: true })
+    expect(a.reply).not.toContain("Good news")
+  })
+  it("adds the facts to a failure and leaves its reason alone", async () => {
+    onChain["0xa86a"] = reverted("0xa86a")
+    readStory.mockResolvedValue(story({ moves: [], signals: [] }))
+    const a = await explainTransaction(H, one)
+    expect(a).toMatchObject({ outcome: "failed", code: "TXID-2005" })
+    expect(a.title).not.toContain("no tokens moved")
+    expect(a.story?.facts.length).toBeGreaterThan(2)
+  })
+  // The price service is another company's. It may know the token and the time, and nothing else.
+  it("never tells the price service whose transaction it is", async () => {
+    readStory.mockResolvedValue(story())
+    await explainTransaction(H, one)
+    expect(pricesAt.mock.calls).toEqual([["0xa86a", ["coin", USDC], "2026-12-17T10:00:00.000Z"]])
   })
 })
 
@@ -100,7 +151,7 @@ describe("lookup of a wallet", () => {
     const r = await lookup(WALLET, { ...desk, chains: ["0xa86a"] })
     if (r.kind !== "wallet") throw new Error(r.kind)
     expect(r.networks[0]).toMatchObject({ status: "read", checked: 2, failed: 1, complete: false })
-    expect(r.networks[0]!.txs.map(t => [t.failed, t.action, t.contractName])).toEqual([[true, "Contract call", null], [false, "Repay borrow", "Router"]])
+    expect(r.networks[0]!.txs.map(t => [t.failed, t.action, t.contractName])).toEqual([[true, "Contract call", null], [false, "Repay loan", "Router"]])
   })
 
   it("keeps a network that did not answer apart from an empty one", async () => {
@@ -146,7 +197,10 @@ describe("lookup of a contract address", () => {
 
 describe("actionLabel", () => {
   it.each([
-    ["repayBorrow", false, "Repay borrow"], ["claim_rewards", false, "Claim rewards"], ["addLiquidityNATIVE", false, "Add liquidity native"], ["swapExactNATIVEForTokens", false, "Swap exact native for tokens"],
+    ["repayBorrow", false, "Repay loan"], ["redeemUnderlying", false, "Withdraw"], ["claim_rewards", false, "Claim rewards"], ["addLiquidityNATIVE", false, "Add liquidity"], ["swapExactNATIVEForTokens", false, "Swap"], ["exactInputSingle", false, "Swap"], ["decreaseLiquidity", false, "Remove liquidity"],
+    // A lender's word, not an exchange's.
+    ["swapBorrowRateMode", false, "Swap borrow rate mode"], ["registerWithAVAXFee", false, "Register with avax fee"],
     [null, true, "Sent AVAX"], [null, false, "Contract call"],
   ])("%s reads as %s", (m, plain, want) => expect(actionLabel(m, plain as boolean, "0xa86a")).toBe(want))
+  it("does not show a joke name found by its fingerprint", () => expect(actionLabel("get_block_hash_257335279069929", false, "0x1")).toBe("Contract call"))
 })

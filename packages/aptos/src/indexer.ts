@@ -706,6 +706,43 @@ export async function getAptosAssetActivities(
     }))
 }
 
+export interface AptosMove { token: string; owner: string; amount: string; out: boolean }
+export interface AptosMoves { moves: AptosMove[]; tokens: Record<string, { symbol: string | null; decimals: number | null }> }
+
+/**
+ * Every asset movement in ONE transaction, by its version, whoever it belonged
+ * to. Each row is one side: an account that lost some, or one that gained some.
+ *
+ * Null when it could not be read, which includes "not indexed yet": every
+ * transaction pays gas and leaves a row for it, so a version with no rows at
+ * all is one the indexer has not reached, not one where nothing moved.
+ */
+export async function getAptosMoves(version: string): Promise<AptosMoves | null> {
+  const data = await aptosGraphql<{
+    fungible_asset_activities: {
+      type: string; amount: number | string | null; asset_type: string | null; owner_address: string | null
+      is_gas_fee: boolean | null; metadata: { symbol: string | null; decimals: number | null } | null
+    }[]
+  }>(
+    `query Moves($version: bigint!) {
+      fungible_asset_activities(where: { transaction_version: { _eq: $version } }, order_by: { event_index: asc }, limit: 100) {
+        type amount asset_type owner_address is_gas_fee metadata { symbol decimals }
+      }
+    }`,
+    { version },
+  )
+  const rows = data?.fungible_asset_activities
+  if (!Array.isArray(rows) || rows.length === 0) return null
+  const out: AptosMoves = { moves: [], tokens: {} }
+  for (const r of rows) {
+    const side = /::(\w*?)(Withdraw|Deposit)(Event)?$/.exec(r.type)?.[2]
+    if (r.is_gas_fee || !side || !r.asset_type || !r.owner_address || !r.amount) continue
+    out.moves.push({ token: r.asset_type, owner: normalizeAptosAddress(r.owner_address), amount: String(r.amount), out: side === "Withdraw" })
+    out.tokens[r.asset_type] = { symbol: r.metadata?.symbol ?? null, decimals: r.metadata?.decimals ?? null }
+  }
+  return out
+}
+
 export interface AptosTokenSafety {
   assetType: string
   symbol: string | null

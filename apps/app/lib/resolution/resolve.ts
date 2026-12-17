@@ -39,8 +39,10 @@ function codeFromErrorText(text: string | undefined): string | null {
   // A loan that would be left under-backed. Ahead of the balance and liquidity
   // checks, whose words some of these names also contain.
   if (has(text, "HealthFactorLowerThanLiquidationThreshold", "CollateralCannotCoverNewBorrow", "NotCollateralized", "E_AccountLiquidity", "insufficient collateral", "InsufficientCollateral")) return "TXID-5012"
-  if (has(text, "exceeds balance", "EXCEEDS_BALANCE", "ExceedsBalance", "INSUFFICIENT_FUNDS", "INSUFFICIENT_PFS_FUNDS", "insufficient balance", "InsufficientBalance")) return "TXID-2005"
-  if (has(text, "INSUFFICIENT_OUTPUT_AMOUNT", "insufficient output", "InsufficientOutputAmount", "Too little received", "TooLittleReceived", "InsufficientAmountOut", "InsufficientTokenOut", "MinimalOutputBalanceViolation", "EXCESSIVE_INPUT_AMOUNT", "Too much requested", "TooMuchRequested", "MaxAmountInExceeded", "slippage", "UniswapV2: K", "price impact")) return "TXID-5001"
+  if (has(text, "exceeds balance", "EXCEEDS_BALANCE", "ExceedsBalance", "INSUFFICIENT_FUNDS", "INSUFFICIENT_PFS_FUNDS", "insufficient balance", "InsufficientBalance", "INSUFFICIENT_SHARES")) return "TXID-2005"
+  if (has(text, "INSUFFICIENT_OUTPUT_AMOUNT", "insufficient output", "InsufficientOutputAmount", "Too little received", "TooLittleReceived", "InsufficientAmountOut", "InsufficientTokenOut", "MinimalOutputBalanceViolation", "EXCESSIVE_INPUT_AMOUNT", "Too much requested", "TooMuchRequested", "MaxAmountInExceeded", "slippage", "UniswapV2: K", "price impact", "INSUFFICIENT_A_AMOUNT", "INSUFFICIENT_B_AMOUNT", "ReturnAmountIsNotEnough", "InsufficientOutput(")) return "TXID-5001"
+  // Whole messages only. SPL is Uniswap v3's: the price is already past the limit the swap was given.
+  if (/^(SPL(\(\))?|INSUFFICIENT_OUT)$/.test(text.trim())) return "TXID-5001"
   if (has(text, "INSUFFICIENT_INPUT_AMOUNT", "below minimum", "TOO_SMALL", "MIN_SIZE")) return "TXID-5002"
   if (has(text, "INSUFFICIENT_LIQUIDITY", "insufficient liquidity", "not enough liquidity", "InsufficientCash")) return "TXID-5003"
   if (has(text, "EXPIRED", "deadline", "Transaction too old")) return "TXID-5004"
@@ -48,7 +50,9 @@ function codeFromErrorText(text: string | undefined): string | null {
   if (has(text, "cap reached", "cap exceeded", "borrow cap", "supply cap", "BorrowCapExceeded", "SupplyCapExceeded")) return "TXID-5010"
   if (has(text, "ORDER_NOT_FOUND", "INVALID_TP_SL", "order does not exist")) return "TXID-5006"
   if (has(text, "TICK", "SIZE_TOO", "NOTIONAL", "CROSS", "PRICE_INVALID")) return "TXID-5007"
-  if (has(text, "not the owner", "caller is not", "NOT_SUBACCOUNT_OWNER", "permission", "unauthorized", "unauthorised")) return "TXID-4003"
+  if (has(text, "not the owner", "caller is not", "NOT_SUBACCOUNT_OWNER", "permission", "unauthorized", "unauthorised", "NOT_AUTHORIZED", "NotAuthorized")) return "TXID-4003"
+  // Coins sent straight to a lending market, in Compound's own words and its forks'.
+  if (has(text, "cannot send value to fallback")) return "TXID-5011"
   if (has(text, "reentran")) return "TXID-6005"
   if (has(text, "overflow", "underflow", "subtraction overflow")) return "TXID-6001"
   return null
