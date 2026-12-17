@@ -13,7 +13,8 @@ import { deskChain } from "./chains"
  * deploy one whose error reads "send your recovery phrase to...". Pasting that
  * into a reply would put it in the support team's own voice.
  */
-interface Wording { why: string; next: string; title?: string; detail?: string }
+/** `why` and `next` are said to the customer. `fix` is the same advice, said to the support person. */
+interface Wording { why: string; next: string; fix: string; title?: string; detail?: string }
 
 const WORDING: Record<string, Wording> = {
   "TXID-2003": {
@@ -21,62 +22,76 @@ const WORDING: Record<string, Wording> = {
     detail: "The gas limit set in the customer's wallet was too low for what the contract had to do, so it stopped part-way and everything was undone.",
     why: "Your transaction ran out of gas before it could finish.",
     next: "Please try again and let your wallet choose the gas limit, or set it a little higher.",
+    fix: "Ask them to try again and let the wallet choose the gas limit, or set it a little higher.",
   },
   "TXID-2005": {
     why: "Your transaction failed because your wallet didn't hold enough of the token it needed at that moment.",
     next: "Please top up, or try a slightly smaller amount.",
+    fix: "Ask them to top up the token, or try a slightly smaller amount.",
   },
   "TXID-4001": {
     why: "Your transaction failed because the app didn't have your approval to use that amount of the token.",
     next: "Please approve the token in the app first, then try again.",
+    fix: "Ask them to approve the token in the app first, then try again.",
   },
   "TXID-4002": {
     why: "Your transaction failed because the token itself refused the transfer.",
     next: "Please don't keep retrying. We'll look into why that token is blocking it.",
+    fix: "Don't have them retry. Check whether that token blocks this wallet or limits transfers.",
   },
   "TXID-4003": {
     why: "Your transaction failed because the wallet you used isn't allowed to do that action.",
     next: "Please check you're connected with the wallet that holds the position.",
+    fix: "Ask them to connect the wallet that holds the position.",
   },
   "TXID-5001": {
     title: "The price moved further than their slippage setting allowed",
     detail: "Going ahead would have meant a worse price than the customer had agreed to, so the contract stopped. Nothing was moved.",
     why: "Your transaction failed because the price moved further than your slippage setting allows.",
     next: "Please try again. If it keeps happening, raise the slippage a little.",
+    fix: "Ask them to try again. If it keeps happening, they can raise the slippage a little.",
   },
   "TXID-5002": {
     why: "Your transaction failed because the amount was below the minimum.",
     next: "Please try again with a larger amount.",
+    fix: "Ask them to try again with a larger amount.",
   },
   "TXID-5003": {
     why: "Your transaction failed because there wasn't enough liquidity for that size.",
     next: "Please try a smaller amount.",
+    fix: "Ask them to try a smaller amount.",
   },
   "TXID-5004": {
     why: "Your transaction took too long to go through, so it expired.",
     next: "Please try again.",
+    fix: "Ask them to try again.",
   },
   "TXID-5005": {
     why: "Your transaction failed because that action is paused at the moment. It isn't a problem with your wallet.",
     next: "Please wait until it reopens before trying again.",
+    fix: "There's nothing for them to fix. They can try again once that action reopens.",
   },
   "TXID-5009": {
     title: "Something changed just before it ran",
     detail: "It would have worked a moment earlier. Another transaction in the same block got there first and changed a price, a balance or a position it relied on.",
     why: "Your transaction failed because something changed at the moment it was processed, most often the price.",
     next: "Please try again. If you're swapping and it keeps happening, raise the slippage a little.",
+    fix: "Ask them to try again. If they're swapping and it keeps happening, they can raise the slippage a little.",
   },
   "TXID-5010": {
     why: "Your transaction failed because the limit for that action has been reached. It isn't a problem with your wallet.",
     next: "Please try a smaller amount, or wait until there is room again.",
+    fix: "Ask them to try a smaller amount, or wait until there is room again.",
   },
   "TXID-5012": {
     why: "Your transaction failed because it would have left your loan without enough collateral.",
     next: "Please add collateral or repay some of the loan, or try a smaller amount.",
+    fix: "They need to add collateral or repay some of the loan, or try a smaller amount.",
   },
   "TXID-5011": {
     why: "Your transaction sent coins straight to a contract address instead of going through the app, so the contract turned it away.",
     next: "Please don't send it again. Start from the app instead.",
+    fix: "Don't have them send it again. They should start from the app instead.",
   },
 }
 
@@ -113,6 +128,7 @@ export const pullFailed = (r: Pick<Resolution, "raw">): boolean =>
 const PULL_FAILED: Wording = {
   why: "Your transaction failed because the app couldn't take the token from your wallet. Either the wallet didn't hold enough of it, or the app wasn't approved to use that much.",
   next: "Please check your balance, approve the token in the app again, then retry.",
+  fix: "Ask them to check their balance, approve the token in the app again, then retry.",
 }
 
 /** A lender with nothing left to lend out, as opposed to a thin trading pair. */
@@ -122,11 +138,13 @@ export const poolShort = (r: Pick<Resolution, "txid_code" | "evidence" | "raw">)
 const POOL_SHORT: Wording = {
   why: "Your transaction failed because there wasn't enough of that asset available in the pool at that moment.",
   next: "Please try a smaller amount, or wait a while and try again.",
+  fix: "Ask them to try a smaller amount, or wait a while and try again.",
 }
 
 const SHORT_OF_TOKEN: Wording = {
   why: "Your transaction failed because there wasn't enough of a token to complete it.",
   next: "Please check your wallet holds enough of the token involved. If it does, let us know and we'll check our side.",
+  fix: "Check the wallet holds enough of the token. If it does, the app's own pool may have run short.",
 }
 
 const ONLY_THE_FEE = "Nothing left your wallet apart from the network fee."
@@ -155,6 +173,16 @@ export const detailFor = (r: Pick<Resolution, "txid_code" | "detail">): string =
 
 /** Whether we have our own words for this failure, or only know that it failed. */
 export const hasWording = (r: Pick<Resolution, "txid_code">): boolean => !!WORDING[r.txid_code]
+
+/** For a reason we can't name. Nobody should be told to retry something we don't understand. */
+export const ASK_DEVELOPERS = "Don't ask them to retry yet. Show your developers what's under Technical detail."
+
+/** What gets the customer moving again. Null when it worked, or the reason was never read. */
+export function fixFor(r: Resolution): string | null {
+  if ((r.status !== "failed" && r.status !== "not_submitted") || reasonUnread(r)) return null
+  if (r.txid_code === "TXID-2001") return `Ask them to add a little ${deskChain(r.chain ?? "")?.coin ?? "of the network's own coin"} to the wallet for the network fee, then try again.`
+  return wordingFor(r)?.fix ?? ASK_DEVELOPERS
+}
 
 /**
  * Null when there is nothing true and useful to send yet, so a person never

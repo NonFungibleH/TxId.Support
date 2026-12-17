@@ -20,30 +20,39 @@ export function when(iso: string | null): string {
   return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
 }
 
-/** Words ready to send, which the support person can change first. */
-export function ReplyBox({ id, link, text, good = false }: { id: string; link: string; text: string; good?: boolean }) {
-  const [reply, setReply] = useState(text)
-  const [copied, setCopied] = useState<"idle" | "done" | "blocked">("idle")
+/** `onBlocked`: the browser refused, so the words have to be on screen to select by hand. */
+export function CopyReply({ link, text, label = "Copy", onBlocked }: { link: string; text: string; label?: string; onBlocked: () => void }) {
+  const [copied, setCopied] = useState(false)
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(reply)
+      await navigator.clipboard.writeText(text)
     } catch {
-      setCopied("blocked")
+      onBlocked()
       return
     }
-    setCopied("done")
-    setTimeout(() => setCopied("idle"), 2000)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
     void ask(link, { copied: true })
   }
+
+  return (
+    <button type="button" onClick={() => void copy()} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${BUTTON}`}>
+      {copied ? <><Check aria-hidden className="size-3.5" /> Copied</> : <><Copy aria-hidden className="size-3.5" /> {label}</>}
+    </button>
+  )
+}
+
+/** Words ready to send, which the support person can change first. */
+export function ReplyBox({ id, link, text, good = false }: { id: string; link: string; text: string; good?: boolean }) {
+  const [reply, setReply] = useState(text)
+  const [blocked, setBlocked] = useState(false)
 
   return (
     <div className={`rounded-xl border p-4 ${good ? "border-[var(--desk-good-line)] bg-[var(--desk-good-tint)]" : "border-[var(--desk-brand-line)] bg-[var(--desk-brand-tint)]"}`}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <label htmlFor={`reply-${id}`} className="text-sm font-medium">Reply to your customer</label>
-        <button type="button" onClick={() => void copy()} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${BUTTON}`}>
-          {copied === "done" ? <><Check aria-hidden className="size-3.5" /> Copied</> : <><Copy aria-hidden className="size-3.5" /> Copy</>}
-        </button>
+        <CopyReply link={link} text={reply} onBlocked={() => setBlocked(true)} />
       </div>
       <textarea
         id={`reply-${id}`}
@@ -52,9 +61,13 @@ export function ReplyBox({ id, link, text, good = false }: { id: string; link: s
         rows={Math.min(10, Math.max(4, Math.ceil(reply.length / 68) + 1))}
         className="max-h-[70vh] w-full resize-y rounded-lg border-0 bg-transparent [field-sizing:content] p-0 text-sm leading-relaxed outline-none focus:ring-0"
       />
-      {copied === "blocked" && <p role="alert" className="mt-1 text-sm text-[var(--desk-bad)]">Your browser blocked copying. Select the text and copy it yourself.</p>}
+      {blocked && <p role="alert" className="mt-1 text-sm text-[var(--desk-bad)]">Your browser blocked copying. Select the text and copy it yourself.</p>}
     </div>
   )
+}
+
+export function Fix({ text }: { text: string }) {
+  return <p className="max-w-prose leading-relaxed"><span className="font-semibold">How to fix it:</span> {text}</p>
 }
 
 /** What happened and the reply: the body of every answer on the page. */
@@ -65,6 +78,7 @@ export function AnswerBody({ link, answer, big = false }: { link: string; answer
     <div>
       <p className={`desk-display text-balance font-semibold ${big ? "text-xl sm:text-2xl" : "text-lg"}`}>{answer.title}</p>
       <p className="mt-1.5 max-w-prose leading-relaxed text-muted-foreground">{answer.why}</p>
+      {answer.fix && <div className="mt-3"><Fix text={answer.fix} /></div>}
       {story && <Story story={story} when={when(story.at)} />}
       {answer.reply !== null && <div className="mt-5"><ReplyBox id={answer.hash} link={link} text={answer.reply} good={answer.outcome === "succeeded" && !answer.otherNetwork} /></div>}
 

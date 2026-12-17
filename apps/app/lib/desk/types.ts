@@ -128,6 +128,8 @@ export interface DeskAnswer {
   title: string
   /** Why, in a sentence or two. Our words, never text from the chain. */
   why: string
+  /** What gets them moving again, told to the support person. Null when it worked or we don't know. */
+  fix: string | null
   /** Ready to paste to the customer. Null when there is nothing safe to say. */
   reply: string | null
   code: string | null

@@ -14,6 +14,8 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./", import.meta.url)),
     },
   },
+  // Components are tested as the HTML they produce, so JSX has to load here too.
+  esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
     include: ["lib/__tests__/**/*.test.ts", "app/**/__tests__/**/*.test.ts"],

@@ -3,10 +3,11 @@ import { errmapFor, getAptosNetworkStatus, getAptosRecentTransactions } from "@t
 import { resolveByHash } from "@/lib/resolution/gather"
 import type { Resolution } from "@/lib/resolution/types"
 import { deskChain } from "./chains"
-import { contractSaid, customerReply, detailFor, hasWording, methodOf, poolShort, pullFailed, reasonUnread, titleFor, walletWasShort } from "./reply"
+import { contractSaid, customerReply, detailFor, fixFor, hasWording, methodOf, poolShort, pullFailed, reasonUnread, titleFor, walletWasShort } from "./reply"
 import { parseQuery } from "./query"
 import { pricesAt } from "./prices"
 import { explainInner, explainQuiet } from "./quiet"
+import { LAST } from "./recent"
 import { readStory } from "./read-story"
 import { tell } from "./story"
 import type { Desk, DeskAnswer, DeskContractCheck, DeskLookup, DeskNetwork, DeskPulse, DeskTx } from "./types"
@@ -30,7 +31,7 @@ export function walletUrl(chain: string, address: string): string | null {
 const COMMON: [RegExp, string][] = [
   [/^(swap($|exact|tokens|eth|avax|native|single|multi|all|for)|exact_?(input|output)|unoswap|uniswapv3swap)/i, "Swap"],
   [/^(add|increase)_?liquidity/i, "Add liquidity"], [/^(remove|decrease)_?liquidity/i, "Remove liquidity"],
-  [/^redeemUnderlying$/, "Withdraw"], [/^repayBorrow(Behalf)?$/, "Repay loan"],
+  [/^redeemUnderlying$/, "Withdraw"], [/^repayBorrow(Behalf)?$/, "Repay loan"], [/^multicall$/i, "Several steps at once"],
 ]
 
 /** "claim_rewards" to "Claim rewards". */
@@ -55,7 +56,7 @@ function toAnswer(r: Resolution, hash: string): DeskAnswer {
   const base = {
     hash, chain, chainName: deskChain(chain ?? "")?.name ?? null,
     action: methodOf(r) ? actionLabel(methodOf(r), false, chain ?? "") : null,
-    code: r.txid_code, technical: r.raw ?? null, url, reply: customerReply(r, url),
+    code: r.txid_code, technical: r.raw ?? null, url, fix: fixFor(r), reply: customerReply(r, url),
   }
   if (r.status === "succeeded") return { ...base, outcome: "succeeded", title: "This transaction went through", why: "It completed without an error.", technical: null }
   if (r.status === "pending") return { ...base, outcome: "pending", title: "Still waiting to be processed", why: `${r.summary} ${r.detail}` }
@@ -148,7 +149,7 @@ export async function explainTransaction(hash: string, desk: Pick<Desk, "chains"
     return { ...a, otherNetwork: true, reply: `The transaction you sent is on ${a.chainName}, and we were expecting one on ${expected}. Could you check it's the right one, and send us the link again?${a.url ? `\n\n${a.url}` : ""}` }
   }
 
-  const none = { hash, chain: null, chainName: null, action: null, code: null, technical: null, url: null, reply: null }
+  const none = { hash, chain: null, chainName: null, action: null, code: null, technical: null, url: null, fix: null, reply: null }
   if (silent.length) {
     return { ...none, outcome: "unknown", title: "We couldn't check this one", why: `${names(silent)} didn't answer, so we can't say whether the transaction exists. Try again in a minute.` }
   }
@@ -224,9 +225,12 @@ async function readNetwork(address: string, chain: string, desk: Pick<Desk, "con
     })
   }
 
+  // The protocol's own come first when there isn't room for everything. Picking
+  // the newest of everything let a busy day in other apps push them all out.
+  const failed = all.filter(t => t.failed)
+  const keep = new Set([...all.filter(t => t.contractName).slice(0, LAST), ...failed.slice(0, MAX_FAILED), ...all.filter(t => !t.failed).slice(0, MAX_OTHER)])
   return {
-    ...base, status: "read", complete, ...(days ? { days } : {}), checked: all.length, failed: all.filter(t => t.failed).length,
-    txs: [...all.filter(t => t.failed).slice(0, MAX_FAILED), ...all.filter(t => !t.failed).slice(0, MAX_OTHER)],
+    ...base, status: "read", complete, ...(days ? { days } : {}), checked: all.length, failed: failed.length, txs: all.filter(t => keep.has(t)),
   }
 }
 

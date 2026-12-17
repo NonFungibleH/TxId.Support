@@ -81,6 +81,26 @@ describe("reading a wallet's last few days from the network itself", () => {
     expect(r.since).toBe(r.txs.at(-1)!.timestamp)
   })
 
+  // An explorer minutes behind is the usual reason to be here, and the search
+  // used to cover three days to find something sent in the last minute.
+  it("only searches since the newest one already known", async () => {
+    const sent = [{ block: 999_700, nonce: 7 }, { block: 999_900, nonce: 8, failed: true }]
+    const slow = chain(sent, { before: 7 })
+    await recentSent(ME, "0x2105")
+    const quick = chain(sent, { before: 7 })
+    const r = await recentSent(ME, "0x2105", 999_700)
+    expect(r.txs.map(t => [t.nonce, t.failed])).toEqual([[8, true]])
+    expect(r.complete).toBe(false)
+    expect(r.since).toBe(new Date((NOW - 300) * 1000).toISOString())
+    expect(quick.length).toBeLessThan(slow.length * 0.75)
+  })
+  it("goes back its usual three days when that one is older", async () => {
+    chain([{ block: 990_000, nonce: 8 }], { before: 8 })
+    const r = await recentSent(ME, "0x2105", 5_000)
+    expect(r.txs.map(t => t.nonce)).toEqual([8])
+    expect(NOW * 1000 - Date.parse(r.since)).toBeLessThan(4 * 86_400_000)
+  })
+
   it("carries on with another node, and one call at a time, when refused", async () => {
     let first = ""
     chain([{ block: 999_000, nonce: 0, failed: true }], { refuse: (_m, isBatch, url) => { first ||= url; return url === first || isBatch } })

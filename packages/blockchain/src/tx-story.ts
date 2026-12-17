@@ -1,5 +1,5 @@
 import { eventTopic0 } from "./keccak"
-import { askNodes, nodesFor, pastNodesFor } from "./nodes"
+import { BUSY, askNodes, nodesFor, pastNodesFor } from "./nodes"
 import { readReceipt, type QuietCheck } from "./quiet-refusal"
 import { sanitizeChainText } from "./text"
 import { decodeString } from "./token"
@@ -272,29 +272,43 @@ export function storyFrom(chain: string, tx: Tx, r: Receipt): Omit<TxStory, "at"
   }
 }
 
-/** Many questions, few requests. A question no node answered stays `undefined`. */
+/**
+ * Many questions, few requests. A question no node answered stays `undefined`.
+ * Round every node, then once more round the ones that were only busy: free ones
+ * turn questions away under load, and plain USDC was shown as a bare address
+ * with its amount "not readable".
+ */
 async function askMany(urls: string[], calls: [string, unknown[]][]): Promise<unknown[]> {
   const out: unknown[] = calls.map(() => undefined)
-  for (const url of urls) {
-    const left = calls.map((_, i) => i).filter(i => out[i] === undefined)
-    if (left.length === 0) break
-    const groups = Array.from({ length: Math.ceil(left.length / 10) }, (_, g) => left.slice(g * 10, g * 10 + 10))
-    await Promise.all(groups.map(async ids => {
-      try {
-        const res = await fetch(url, {
-          method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(6000),
-          body: JSON.stringify(ids.map(id => ({ jsonrpc: "2.0", id, method: calls[id]![0], params: calls[id]![1] }))),
-        })
-        const rows = res.ok ? ((await res.json()) as unknown) : null
-        if (!Array.isArray(rows)) return
-        for (const row of rows as { id?: number; result?: unknown; error?: { message?: string } }[]) {
-          if (row.id === undefined || !ids.includes(row.id)) continue
-          if (row.error === undefined && row.result !== undefined) out[row.id] = row.result
-          // A contract turning the question down IS its answer: it has no such function.
-          else if (/revert/i.test(row.error?.message ?? "")) out[row.id] = null
-        }
-      } catch { /* The next node is asked for whatever is missing. */ }
-    }))
+  const missing = () => calls.map((_, i) => i).filter(i => out[i] === undefined)
+  let asking = urls
+  for (let round = 0; round < 2 && asking.length && missing().length; round++) {
+    if (round) await new Promise(done => setTimeout(done, 900))
+    const busy = new Set<string>()
+    for (const url of asking) {
+      const left = missing()
+      if (left.length === 0) break
+      const groups = Array.from({ length: Math.ceil(left.length / 10) }, (_, g) => left.slice(g * 10, g * 10 + 10))
+      await Promise.all(groups.map(async ids => {
+        try {
+          const res = await fetch(url, {
+            method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(6000),
+            body: JSON.stringify(ids.map(id => ({ jsonrpc: "2.0", id, method: calls[id]![0], params: calls[id]![1] }))),
+          })
+          if (res.status === 429) busy.add(url)
+          const rows = res.ok ? ((await res.json()) as unknown) : null
+          for (const row of (Array.isArray(rows) ? rows : rows ? [rows] : []) as { id?: number; result?: unknown; error?: { message?: string } }[]) {
+            const said = row.error?.message ?? ""
+            if (BUSY.test(said)) busy.add(url)
+            if (!Array.isArray(rows) || row.id === undefined || !ids.includes(row.id)) continue
+            if (row.error === undefined && row.result !== undefined) out[row.id] = row.result
+            // A contract turning the question down IS its answer: it has no such function.
+            else if (/revert/i.test(said)) out[row.id] = null
+          }
+        } catch { /* The next node is asked for whatever is missing. */ }
+      }))
+    }
+    asking = [...busy]
   }
   return out
 }

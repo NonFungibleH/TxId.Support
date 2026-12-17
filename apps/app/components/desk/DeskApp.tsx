@@ -3,6 +3,7 @@
 import { useRef, useState } from "react"
 import { ArrowRight, EyeOff, Loader2, Lock, Search, ShieldCheck } from "lucide-react"
 import { DESK_MONTHLY } from "@/lib/limits"
+import { LAST } from "@/lib/desk/recent"
 import type { DeskLookup } from "@/lib/desk/types"
 import { ask } from "./ask"
 import { AnswerCard } from "./AnswerCard"
@@ -12,6 +13,8 @@ import { LimitReached } from "./LimitReached"
 import { Pulse } from "./Pulse"
 import { WalletResult } from "./WalletResult"
 import { BUTTON, paidPlans, RING } from "./words"
+
+const PLACEHOLDER = "Wallet address or transaction link"
 
 interface Props {
   link: string
@@ -53,7 +56,6 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
     else { setResult(r.data.result); setRun(mine) }
   }
 
-  const placeholder = contracts.length ? "Wallet, transaction link or contract" : "Wallet address or transaction link"
 
   return (
     <div className="desk-ground flex min-h-screen flex-col bg-background text-foreground">
@@ -82,7 +84,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
 
         <h1 className="desk-display text-balance text-3xl font-bold sm:text-[2.75rem] sm:leading-[1.1]">What happened to <span className="text-[#818cf8]">their transaction?</span></h1>
         <p className="mt-4 max-w-xl text-lg text-muted-foreground">
-          Paste a customer&rsquo;s wallet address or the link to their transaction. You&rsquo;ll see what it did, why it failed if it did, and get a reply to send them.
+          Paste a customer&rsquo;s wallet address to see their last {LAST} {contracts.length ? `${name} ` : ""}transactions, which ones failed and how to fix them. Or paste the link to one transaction.
         </p>
 
         <form onSubmit={e => { e.preventDefault(); void look(text) }} className="mt-7">
@@ -92,8 +94,8 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
               <input
                 value={text}
                 onChange={e => { setText(e.target.value); setError(null) }}
-                placeholder={placeholder}
-                aria-label={placeholder}
+                placeholder={PLACEHOLDER}
+                aria-label={PLACEHOLDER}
                 aria-invalid={!!error}
                 aria-describedby={error ? "desk-error" : undefined}
                 autoComplete="off"
@@ -127,7 +129,7 @@ export function DeskApp({ link, name, logo, networks, contracts, contractsSource
         <section aria-live="polite" className={busy || result || left === 0 ? "mt-10" : undefined}>
           {busy && <p className="text-sm text-muted-foreground">Reading the blockchain. This usually takes a few seconds.</p>}
           {result?.kind === "transaction" && <AnswerCard key={run} link={link} name={name} networks={networks} answer={result.answer} />}
-          {result?.kind === "wallet" && <WalletResult key={run} link={link} name={name} address={result.address} networks={result.networks} />}
+          {result?.kind === "wallet" && <WalletResult key={run} link={link} name={name} address={result.address} networks={result.networks} haveList={contracts.length > 0} />}
           {result?.kind === "contract" && <ContractResult key={run} link={link} name={name} check={result.check} />}
           {left === 0 && !busy && <LimitReached monthly={monthly} name={name} />}
         </section>

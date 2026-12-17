@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { eventTopic0 } from "./keccak"
-import { coinChange, storyFrom } from "./tx-story"
+import { coinChange, readTxStory, storyFrom } from "./tx-story"
 
 const ME = "0x" + "1".repeat(40), APP = "0x" + "2".repeat(40), POOL = "0x" + "3".repeat(40), OTHER = "0x" + "4".repeat(40)
 const TOKEN = "0x" + "a".repeat(40), WAVAX = "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7", ZERO = "0x" + "0".repeat(40)
@@ -101,4 +101,30 @@ describe("coinChange", () => {
     expect(coinChange({ fee: "10", relayed: true }, [h(1000), h(950), h(4), h(4)])).toBe("0")
     expect(coinChange({ fee: "10", relayed: true }, [h(1000), h(500), h(4), h(4)])).toBe("-500")
   })
+})
+
+describe("a token's name", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  const text = (t: string) => words(32, t.length) + Buffer.from(t).toString("hex").padEnd(64, "0")
+  /** Every node turns token questions away until `after` of them have been asked. */
+  const network = (after: number) => {
+    let asked = 0
+    vi.stubGlobal("fetch", async (_u: string, i: { body: string }) => {
+      const body = JSON.parse(i.body) as { id: number; method: string; params: [{ data?: string }] } | { id: number; method: string; params: [{ data?: string }] }[]
+      const list = Array.isArray(body) ? body : [body]
+      if (list[0]!.method === "eth_call" && ++asked <= after) return new Response("{}", { status: 429 })
+      const out = list.map(c => ({ id: c.id, result: c.method === "eth_getTransactionByHash" ? { from: ME, to: APP, value: "0x0", input: "0x12345678", blockNumber: "0x10" }
+        : c.method === "eth_getTransactionReceipt" ? { from: ME, to: APP, status: "0x1", gasUsed: "0x64", effectiveGasPrice: "0xa", logs: [move(TOKEN, ME, POOL, 5)] }
+        : c.method === "eth_getBlockByNumber" ? { timestamp: "0x6b1c0000" } : c.method === "eth_call" ? (c.params[0].data === "0x313ce567" ? words(6) : text("USDC")) : "0x1" }))
+      return new Response(JSON.stringify(Array.isArray(body) ? out : out[0]))
+    })
+  }
+  const named = async (after: number) => {
+    network(after)
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const ticking = setInterval(() => void vi.runAllTimersAsync(), 0)
+    try { return (await readTxStory("0x" + "e".repeat(64), "0xa86a"))!.tokens[TOKEN] } finally { clearInterval(ticking) }
+  }
+  it("is asked for again when every node was busy", async () => expect(await named(6)).toEqual({ symbol: "USDC", decimals: 6 }))
+  it("is left unread, never guessed, when they stay busy", async () => expect(await named(999)).toEqual({ symbol: null, decimals: null }))
 })

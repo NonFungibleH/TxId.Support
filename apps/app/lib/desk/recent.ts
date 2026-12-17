@@ -1,20 +1,16 @@
 import type { DeskNetwork, DeskTx } from "./types"
 
-const DAY = 86_400_000
+/** How many of a customer's transactions with the protocol the page leads with. */
+export const LAST = 10
 
 /**
- * People ask for help within hours of something going wrong, so the last day
- * leads and the rest waits. A transaction with no date counts as earlier: it
- * is still shown, but never as "in the last 24 hours".
+ * Their last ten with this protocol, across its networks, and everything else
+ * we read. The ten come from the protocol's contract list: without one there is
+ * no telling, so it is simply their last ten. One with no date goes last, never
+ * passed off as new.
  */
-export function splitByDay(txs: readonly DeskTx[], now: number): { today: DeskTx[]; earlier: DeskTx[] } {
-  const isToday = (t: DeskTx) => !!t.at && now - Date.parse(t.at) < DAY
-  return { today: txs.filter(isToday), earlier: txs.filter(t => !isToday(t)) }
+export function lastTen(networks: readonly DeskNetwork[], haveList: boolean): { ours: DeskTx[]; others: DeskTx[] } {
+  const all = networks.flatMap(n => n.txs).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))
+  const ours = (haveList ? all.filter(t => t.contractName) : all).slice(0, LAST)
+  return { ours, others: all.filter(t => !ours.includes(t)) }
 }
-
-/**
- * Networks where the wallet sent so much today that the list stops before the
- * day does (one known to have gaps is said separately). "None failed" would be a claim about transactions nobody read.
- */
-export const tooBusy = (networks: readonly DeskNetwork[], now: number): string[] =>
-  networks.filter(n => n.status === "read" && !n.complete && !n.behind && !(n.since && now - Date.parse(n.since) >= DAY)).map(n => n.name)
